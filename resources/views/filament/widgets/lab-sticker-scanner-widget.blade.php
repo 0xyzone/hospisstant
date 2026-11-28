@@ -6,12 +6,16 @@
                 processingOcr: false,
                 stream: null,
                 timer: null,
+                barcodeConfirmCount: 0,
+                lastDetectedCode: null,
                 statusText: '',
                 errorText: '',
                 serverOcr: @js($serverOcrConfigured),
 
                 async startScanner() {
                     this.errorText = '';
+                    this.barcodeConfirmCount = 0;
+                    this.lastDetectedCode = null;
                     this.statusText = 'Starting camera...';
                     try {
                         this.stream = await navigator.mediaDevices.getUserMedia({
@@ -25,7 +29,7 @@
                         });
                         this.$refs.video.srcObject = this.stream;
                         this.scanning = true;
-                        this.statusText = 'Aim at the Lab Sticker (barcode + Hos. No.)...';
+                        this.statusText = 'Hold full Lab Sticker steady in frame...';
 
                         if ('BarcodeDetector' in window) {
                             const detector = new BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'itf', 'codabar', 'qr_code'] });
@@ -34,16 +38,36 @@
                                 try {
                                     const codes = await detector.detect(this.$refs.video);
                                     if (codes.length > 0 && codes[0].rawValue) {
-                                        await this.captureAndExtract(codes[0].rawValue);
+                                        const code = codes[0].rawValue.trim();
+                                        if (code === this.lastDetectedCode) {
+                                            this.barcodeConfirmCount++;
+                                        } else {
+                                            this.lastDetectedCode = code;
+                                            this.barcodeConfirmCount = 1;
+                                            this.statusText = 'Barcode ' + code + ' seen — focusing for OCR...';
+                                        }
+                                        if (this.barcodeConfirmCount >= 3) {
+                                            await this.captureAndExtract(code);
+                                        }
                                     }
                                 } catch (_) {}
-                            }, 300);
+                            }, 350);
                         } else {
                             const mod = await import('https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm');
                             const reader = new mod.BrowserMultiFormatReader();
                             reader.decodeFromVideoElement(this.$refs.video, async (result) => {
                                 if (result && result.getText() && !this.processingOcr) {
-                                    await this.captureAndExtract(result.getText());
+                                    const code = result.getText().trim();
+                                    if (code === this.lastDetectedCode) {
+                                        this.barcodeConfirmCount++;
+                                    } else {
+                                        this.lastDetectedCode = code;
+                                        this.barcodeConfirmCount = 1;
+                                        this.statusText = 'Barcode ' + code + ' seen — focusing for OCR...';
+                                    }
+                                    if (this.barcodeConfirmCount >= 2) {
+                                        await this.captureAndExtract(code);
+                                    }
                                 }
                             });
                         }
@@ -56,11 +80,12 @@
                 async captureAndExtract(barcodeValue = null) {
                     const video = this.$refs.video;
                     const canvas = this.$refs.canvas;
-                    if (!video || !video.videoWidth) return;
+                    if (!video || !video.videoWidth || this.processingOcr) return;
 
                     this.processingOcr = true;
+                    this.barcodeConfirmCount = 0;
                     this.statusText = barcodeValue
-                        ? ('Barcode ' + barcodeValue + ' detected! Reading Hos. No. via OCR...')
+                        ? ('Barcode ' + barcodeValue + ' locked! Extracting Hos. No. via OCR...')
                         : 'Capturing sticker & running OCR...';
 
                     canvas.width = video.videoWidth;
@@ -74,7 +99,7 @@
                         const d = imgData.data;
                         for (let i = 0; i < d.length; i += 4) {
                             const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-                            const boosted = Math.max(0, Math.min(255, (gray - 128) * 1.55 + 128));
+                            const boosted = Math.max(0, Math.min(255, (gray - 128) * 1.45 + 128));
                             d[i] = d[i + 1] = d[i + 2] = boosted;
                         }
                         ctx.putImageData(imgData, 0, 0);
@@ -82,12 +107,10 @@
 
                     const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
 
-                    this.stopScanner();
-
                     if (this.serverOcr) {
                         await $wire.processStickerServerOcr(dataUrl, barcodeValue);
                         this.processingOcr = false;
-                        this.statusText = 'Extraction complete.';
+                        this.statusText = '';
                         return;
                     }
 
@@ -103,12 +126,12 @@
                         }
                         const res = await window.Tesseract.recognize(dataUrl, 'eng');
                         await $wire.applyClientOcrText(res?.data?.text || '', barcodeValue);
-                        this.statusText = 'OCR & Barcode complete.';
+                        this.statusText = '';
                     } catch (err) {
                         if (barcodeValue) {
                             $wire.set('labNo', barcodeValue);
                         }
-                        this.statusText = 'Barcode detected. Enter Hos. No. if not auto-filled.';
+                        this.errorText = 'OCR failed to read sticker text. Please retry or enter Hos. No. manually.';
                     } finally {
                         this.processingOcr = false;
                     }
@@ -126,6 +149,7 @@
                     this.scanning = false;
                 }
             }"
+            x-on:sticker-scan-success.window="stopScanner()"
             x-on:open-official-lab-report.window="window.open($event.detail.url, '_blank', 'noopener')"
             x-on:livewire:navigating.window="stopScanner()"
             style="display: flex; flex-direction: column; gap: 0.75rem;"
@@ -154,8 +178,14 @@
             </div>
 
             <template x-if="errorText">
-                <div style="font-size: 0.75rem; color: #ef4444;" x-text="errorText"></div>
+                <div style="border-radius: 0.5rem; background: rgba(220,38,38,0.14); border: 1px solid rgba(220,38,38,0.4); padding: 0.5rem 0.625rem; font-size: 0.75rem; color: #f87171;" x-text="errorText"></div>
             </template>
+
+            @if ($errorMessage !== '')
+                <div style="border-radius: 0.5rem; background: rgba(220,38,38,0.14); border: 1px solid rgba(220,38,38,0.4); padding: 0.5rem 0.625rem; font-size: 0.75rem; color: #f87171;">
+                    {{ $errorMessage }}
+                </div>
+            @endif
 
             <div x-show="scanning" class="hosp-scanner-box" style="padding: 0.5rem;">
                 <div class="hosp-camera-viewport" style="min-height: 0; height: 260px; width: 100%;">

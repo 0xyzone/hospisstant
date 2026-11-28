@@ -32,6 +32,8 @@ class LabStickerScannerWidget extends Widget
 
     public string $lastOcrSnippet = '';
 
+    public string $errorMessage = '';
+
     public bool $serverOcrConfigured = false;
 
     public function mount(OcrManager $ocrManager): void
@@ -61,6 +63,8 @@ class LabStickerScannerWidget extends Widget
     public function processStickerServerOcr(string $dataUrl, ?string $barcodeValue = null, OcrManager $ocrManager = null): void
     {
         $ocrManager ??= app(OcrManager::class);
+        $this->errorMessage = '';
+        $this->resolvedReportUrl = '';
 
         if ($barcodeValue) {
             $this->labNo = ltrim(trim($barcodeValue), 'Nn');
@@ -72,6 +76,8 @@ class LabStickerScannerWidget extends Widget
 
         $binary = base64_decode($dataUrl, true);
         if ($binary === false) {
+            $this->errorMessage = 'Invalid camera image captured. Please try again.';
+
             return;
         }
 
@@ -82,6 +88,13 @@ class LabStickerScannerWidget extends Widget
             $provider = $ocrManager->resolve();
             $ocr = $provider->recognize($tmpPath);
             $this->lastOcrSnippet = \Illuminate\Support\Str::limit(trim((string) $ocr->rawText), 120);
+
+            if ($ocr->status === 'failed') {
+                $this->errorMessage = $ocr->errorMessage ?: 'OCR failed to read the sticker image. Please try again.';
+
+                return;
+            }
+
             $parsed = LabStickerParser::parse($ocr->rawText, $barcodeValue);
 
             if ($parsed['hos_no']) {
@@ -94,7 +107,7 @@ class LabStickerScannerWidget extends Widget
                 $this->bsYear = $parsed['bs_year'];
             }
 
-            $this->tryResolveAndRedirect();
+            $this->validateAndResolve();
         } finally {
             @unlink($tmpPath);
         }
@@ -102,6 +115,8 @@ class LabStickerScannerWidget extends Widget
 
     public function applyClientOcrText(string $ocrText, ?string $barcodeValue = null): void
     {
+        $this->errorMessage = '';
+        $this->resolvedReportUrl = '';
         $this->lastOcrSnippet = \Illuminate\Support\Str::limit(trim($ocrText), 120);
         $parsed = LabStickerParser::parse($ocrText, $barcodeValue);
 
@@ -115,12 +130,35 @@ class LabStickerScannerWidget extends Widget
             $this->bsYear = $parsed['bs_year'];
         }
 
+        $this->validateAndResolve();
+    }
+
+    private function validateAndResolve(): void
+    {
+        $missing = [];
+        if (trim($this->hosNo) === '') {
+            $missing[] = 'Hospital No. (Username)';
+        }
+        if (trim($this->labNo) === '') {
+            $missing[] = 'Lab No.';
+        }
+
+        if ($missing !== []) {
+            $this->errorMessage = 'Could not extract ' . implode(' and ', $missing) . ' from the sticker. Hold the full sticker steady in focus and retry, or enter manually.';
+
+            return;
+        }
+
+        $this->dispatch('sticker-scan-success');
         $this->tryResolveAndRedirect();
     }
 
     public function tryResolveAndRedirect(): void
     {
+        $this->errorMessage = '';
         if (! $this->hospitalId || trim($this->hosNo) === '' || trim($this->labNo) === '') {
+            $this->errorMessage = 'Hospital, Hos. No., and Lab No. are required to open the report.';
+
             return;
         }
 
