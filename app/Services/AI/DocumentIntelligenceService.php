@@ -36,7 +36,6 @@ final class DocumentIntelligenceService
         $hospital = $knownHospital ?: $this->detectHospital($text);
         [$category, $classConfidence] = $this->classifyDocument($text);
 
-        // Try Gemini structured extraction if API key is configured, otherwise deterministic extractor
         $geminiKey = SystemSetting::getValue('ocr.gemini_api_key') ?: config('services.gemini.key');
         if ($geminiKey) {
             $aiResult = $this->extractWithGemini($text, $geminiKey);
@@ -82,6 +81,8 @@ final class DocumentIntelligenceService
         $lower = mb_strtolower($text);
         $categories = DocumentCategory::query()->where('is_active', true)->get();
 
+        $isBillingReceipt = (bool) preg_match('/\b(advance\s+receipt|receipt\s*no|sub\s*total|due\s*amount|paid\s*amount|grand\s*total|item\s*code)\b/i', $text);
+
         $bestCategory = null;
         $bestScore = 0.0;
 
@@ -98,8 +99,18 @@ final class DocumentIntelligenceService
                 $hits += 2;
             }
 
+            if ($isBillingReceipt && $category->parent_group === 'billing') {
+                $hits += 2;
+                if ($category->slug === 'emergency-bill' && preg_match('/\bER\s+[A-Z]{2,}/', $text)) {
+                    $hits += 2;
+                }
+                if ($category->slug === 'admission-bill' && preg_match('/\b(IP\s*No|IPD)\b/i', $text)) {
+                    $hits += 2;
+                }
+            }
+
             if ($hits > 0) {
-                $score = min(98.0, 55.0 + ($hits * 14.0));
+                $score = min(98.0, 55.0 + ($hits * 12.0));
                 if ($score > $bestScore) {
                     $bestScore = $score;
                     $bestCategory = $category;
@@ -130,18 +141,33 @@ final class DocumentIntelligenceService
 
         $patientName = $this->matchFirst($normalized, [
             '/(?:Patient\s*Name|Name\s*of\s*Patient|बिरामीको\s*नाम)\s*[:\-]\s*([A-Za-z \.]{3,60})/iu',
-            '/(?:Name)\s*[:\-]\s*([A-Za-z \.]{3,60})/iu',
+            '/(?:^|\n)\s*Name\s*[:\-]\s*([A-Za-z \.]{3,60})/imu',
+            '/\b\d{6,10}\s*[-–—]\s*([A-Z][A-Z \.]{3,50})\b/',
         ]);
-        $age = $this->matchFirst($normalized, ['/(?:Age|उमेर)\s*[:\-]\s*(\d{1,3})\s*(?:Y|Yrs|Years)?/iu']);
-        $gender = $this->matchFirst($normalized, ['/(?:Sex|Gender|लिङ्ग)\s*[:\-]\s*(Male|Female|Other|M|F)/iu']);
+        if ($patientName) {
+            $patientName = trim((string) preg_replace('/\b(?:Age|Gender|Sex|IP\s*No|Hos\.?\s*No).*$/i', '', $patientName));
+        }
+
+        $age = null;
+        $gender = null;
+        if (preg_match('/(?:Age\s*\/\s*Gender|Age\s*\/\s*Sex)\s*[:\-]?\s*(\d{1,3})\s*(?:Y|Yrs|Years)?\s*[\/\-]\s*(Male|Female|Other|M|F)/i', $normalized, $ag)) {
+            $age = (int) $ag[1];
+            $gender = $this->normalizeGender($ag[2]);
+        } else {
+            $ageRaw = $this->matchFirst($normalized, ['/(?:Age|उमेर)\s*[:\-]\s*(\d{1,3})\s*(?:Y|Yrs|Years)?/iu']);
+            $age = $ageRaw ? (int) $ageRaw : null;
+            $gender = $this->normalizeGender($this->matchFirst($normalized, ['/(?:Sex|Gender|लिङ्ग)\s*[:\-]\s*(Male|Female|Other|M|F)/iu']));
+        }
+
         $phone = $this->matchFirst($normalized, ['/(?:Phone|Mob(?:ile)?|Contact|Tel)\s*[:\-]?\s*(\+?977[-\s]?\d{8,10}|9[78]\d{8})/i']);
 
         $regPattern = $hospital?->ocr_profile['reg_regex'] ?? null;
         $regPatterns = array_filter([
             is_string($regPattern) ? $regPattern : null,
-            '/(?:Reg(?:istration)?\s*No\.?|Patient\s*ID|Hosp\.?\s*ID|MRN)\s*[:\-]\s*([A-Z0-9\-\/]{3,30})/i',
+            '/(?:Hos\.?\s*No\.?|Reg(?:istration)?\s*No\.?|Patient\s*ID|Hosp\.?\s*ID|MRN|Username)\s*[:\-]\s*([A-Z0-9\-\/]{3,30})/i',
         ]);
         $regNo = $this->matchFirst($normalized, $regPatterns);
+        $admissionNo = $this->matchFirst($normalized, ['/(?:IP\s*No\.?|Admission\s*No\.?|IPD\s*No\.?)\s*[:\-]\s*([A-Z0-9\-\/]{2,30})/i']);
 
         $billPattern = $hospital?->ocr_profile['bill_regex'] ?? null;
         $billPatterns = array_filter([
@@ -150,28 +176,39 @@ final class DocumentIntelligenceService
         ]);
         $billNo = $this->matchFirst($normalized, $billPatterns);
         $receiptNo = $this->matchFirst($normalized, ['/(?:Receipt\s*No\.?|Rec\.?\s*No\.?)\s*[:\-]\s*([A-Z0-9\-\/]{2,30})/i']);
-        $reportNo = $this->matchFirst($normalized, ['/(?:Report\s*No\.?|Lab\s*No\.?|Sample\s*ID)\s*[:\-]\s*([A-Z0-9\-\/]{2,30})/i']);
+        $reportNo = $this->matchFirst($normalized, [
+            '/(?:Report\s*No\.?|Lab\s*No\.?|Sample\s*ID)\s*[:\-]?\s*([A-Z0-9\-\/]{2,30})/i',
+        ]);
 
+        // Extract AD or BS date cleanly even when followed by "-19:52:56" or "AD" / "BS"
         $dateText = $this->matchFirst($normalized, [
-            '/(?:Date|Visit\s*Date|Bill\s*Date|Report\s*Date|मिति)\s*[:\-]\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}|\d{1,2}[-\/]\d{1,2}[-\/]\d{4})/iu',
+            '/(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})\s*AD/i',
+            '/(?:Rec\.?\s*Date|Visit\s*Date|Bill\s*Date|Report\s*Date|Date|मिति)\s*[:\-]?\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})/iu',
+            '/(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})/',
         ]);
         [$adDate, $bsDate] = $this->parseDatePair($dateText);
 
-        $totalAmount = $this->matchAmount($normalized, '/(?:Grand\s*Total|Net\s*Total|Total\s*Amount|Total|जम्मा)\s*[:\-]?\s*(?:NPR|Rs\.?|रु\.?)?\s*([\d,]+(?:\.\d{1,2})?)/iu');
+        $totalAmount = $this->matchAmount($normalized, '/(?:Grand\s*Total|Net\s*Total|Total\s*Amount|\bTOTAL\b|जम्मा)\s*[:\-]?\s*(?:NPR|Rs\.?|रु\.?)?\s*([\d,]+(?:\.\d{1,2})?)/iu');
         $subtotal = $this->matchAmount($normalized, '/(?:Sub\s*Total|Subtotal)\s*[:\-]?\s*(?:NPR|Rs\.?|रु\.?)?\s*([\d,]+(?:\.\d{1,2})?)/iu');
         $discount = $this->matchAmount($normalized, '/(?:Discount|छुट)\s*[:\-]?\s*(?:NPR|Rs\.?|रु\.?)?\s*([\d,]+(?:\.\d{1,2})?)/iu');
-        $paidAmount = $this->matchAmount($normalized, '/(?:Paid|Amount\s*Paid|Received)\s*[:\-]?\s*(?:NPR|Rs\.?|रु\.?)?\s*([\d,]+(?:\.\d{1,2})?)/iu');
+        $paidAmount = $this->matchAmount($normalized, '/(?:Paid\s*Amount|Amount\s*Paid|Paid|Received)\s*[:\-]?\s*(?:NPR|Rs\.?|रु\.?)?\s*([\d,]+(?:\.\d{1,2})?)/iu');
+        $dueAmount = $this->matchAmount($normalized, '/(?:Due\s*Amount|Balance)\s*[:\-]?\s*(?:NPR|Rs\.?|रु\.?)?\s*([\d,]+(?:\.\d{1,2})?)/iu');
 
-        $doctor = $this->matchFirst($normalized, ['/(?:Doctor|Consultant|Dr\.?|Referring\s*Dr\.?)\s*[:\-]\s*(Dr\.?\s*[A-Za-z\s\.]{3,50})/i']);
-        $department = $this->matchFirst($normalized, ['/(?:Department|Dept\.?|विभाग)\s*[:\-]\s*([A-Za-z\s&]{3,50})/iu']);
+        if ($totalAmount === null && $subtotal !== null) {
+            $totalAmount = $subtotal;
+        }
+
+        $doctor = $this->matchFirst($normalized, ['/(?:Doctor|Consultant|Dr\.?|Referring\s*Dr\.?)\s*[:\-]\s*(Dr\.?\s*[A-Za-z \.]{3,50})/i']);
+        $department = $this->matchFirst($normalized, ['/(?:Department|Dept\.?|विभाग)\s*[:\-]\s*([A-Za-z &]{3,50})/iu']);
 
         $data = [
             'patient' => [
                 'full_name' => $patientName,
-                'age' => $age ? (int) $age : null,
-                'gender' => $this->normalizeGender($gender),
+                'age' => $age,
+                'gender' => $gender,
                 'phone' => BikramSambatService::normalizeNepalPhone($phone),
                 'registration_number' => $regNo,
+                'admission_number' => $admissionNo,
             ],
             'hospital' => [
                 'name' => $hospital?->name,
@@ -191,6 +228,7 @@ final class DocumentIntelligenceService
                 'subtotal' => $subtotal,
                 'discount' => $discount,
                 'amount_paid' => $paidAmount,
+                'balance' => $dueAmount,
                 'currency' => 'NPR',
             ],
             'medical' => [
@@ -203,7 +241,7 @@ final class DocumentIntelligenceService
         $fieldChecks = [
             'patient_name' => $patientName,
             'registration_number' => $regNo,
-            'bill_number' => $billNo,
+            'bill_number' => $billNo ?: $receiptNo,
             'report_number' => $reportNo,
             'document_date' => $adDate,
             'total_amount' => $totalAmount,
@@ -362,7 +400,7 @@ PROMPT;
         return match (strtolower(trim($raw))) {
             'm', 'male' => 'male',
             'f', 'female' => 'female',
-            'other' => 'other',
+            'o', 'other' => 'other',
             default => null,
         };
     }

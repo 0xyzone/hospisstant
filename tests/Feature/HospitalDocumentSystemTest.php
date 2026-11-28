@@ -144,6 +144,50 @@ TEXT;
         $this->assertContains('patient_name', $sparse['low_confidence_fields']);
     }
 
+    public function test_ocr_intelligence_parses_real_bir_hospital_advance_receipt(): void
+    {
+        $intel = app(DocumentIntelligenceService::class);
+
+        $birReceiptText = <<<TEXT
+Government of Nepal
+Ministry of Health and Food Safety
+National Academy of Medical Sciences
+BIR HOSPITAL
+Maha Boudha, Kathmandu, Nepal
+Receipt No. : TP83/84-0015942
+Rec. Date : 2083/08/11-19:52:56
+ADVANCE RECEIPT
+IP No. : 280043
+Hos. No. : 82167118
+Name : NABIN LAL SHRESTHA
+Age/Gender : 58 Y/M
+1 ER SODIUM &POTASSIUM EBI06 240.00 1 240.00
+3 ER CBC PROFILE EHA04 250.00 1 250.00
+Sub Total : 960.00
+Discount : 00.00
+TOTAL : 960.00
+PAID AMOUNT : 00.00
+DUE AMOUNT : 960.00
+2026/11/27 AD - 2083/08/11 BS 19:52:57
+Username : 82167118
+LabNo 177478
+TEXT;
+
+        $result = $intel->analyze($birReceiptText);
+
+        $this->assertSame('BIR', Hospital::find($result['hospital_id'])?->code);
+        $this->assertSame('NABIN LAL SHRESTHA', $result['extracted_data']['patient']['full_name']);
+        $this->assertSame(58, $result['extracted_data']['patient']['age']);
+        $this->assertSame('male', $result['extracted_data']['patient']['gender']);
+        $this->assertSame('82167118', $result['extracted_data']['document']['registration_number']);
+        $this->assertSame('280043', $result['extracted_data']['patient']['admission_number']);
+        $this->assertSame('TP83/84-0015942', $result['extracted_data']['document']['receipt_number']);
+        $this->assertSame('177478', $result['extracted_data']['document']['report_number']);
+        $this->assertEquals(960.0, $result['extracted_data']['financial']['total_amount']);
+        $this->assertSame('2026-11-27', $result['normalized_ad_date']);
+        $this->assertSame('billing', DocumentCategory::find($result['category_id'])?->parent_group);
+    }
+
     public function test_end_to_end_document_capture_processing_relationship_and_exports(): void
     {
         Storage::fake('private');
