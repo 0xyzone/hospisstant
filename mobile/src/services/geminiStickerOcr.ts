@@ -1,74 +1,77 @@
 import * as ImageManipulator from 'expo-image-manipulator';
 
-const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const DEFAULT_API_ENDPOINT = 'https://hosp.suminshrestha.com.np/api/mobile/ocr-sticker';
 
-export interface StickerOcrResult {
-  rawText: string | null;
+export interface ServerStickerOcrResult {
+  ok: boolean;
+  hosNo: string | null;
+  patientName: string | null;
+  labNo: string | null;
+  bsYear: string | null;
   error: string | null;
 }
 
-export async function recognizeStickerWithGemini(imageUri: string, apiKey: string): Promise<StickerOcrResult> {
-  if (!apiKey.trim()) {
-    return { rawText: null, error: 'Gemini API key not set in Settings.' };
-  }
+export async function recognizeStickerViaServer(
+  imageUri: string,
+  barcode: string | null
+): Promise<ServerStickerOcrResult> {
+  try {
+    const manipulated = await ImageManipulator.manipulateAsync(
+      imageUri,
+      [{ resize: { width: 900 } }],
+      { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+    );
 
-  const manipulated = await ImageManipulator.manipulateAsync(
-    imageUri,
-    [{ resize: { width: 900 } }],
-    { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG, base64: true }
-  );
-
-  if (!manipulated.base64) {
-    return { rawText: null, error: 'Failed to prepare sticker image.' };
-  }
-
-  const prompt =
-    'Transcribe all text on this hospital lab sticker verbatim, especially the Hospital No. at the top left, patient name, LabNo, and BS date.';
-
-  let lastError = 'Gemini OCR request failed.';
-
-  for (const model of GEMINI_MODELS) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 20000);
-
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: prompt },
-                  { inline_data: { mime_type: 'image/jpeg', data: manipulated.base64 } },
-                ],
-              },
-            ],
-          }),
-        }
-      );
-      clearTimeout(timeout);
-
-      const json = await response.json();
-
-      if (response.ok) {
-        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-        return { rawText: typeof text === 'string' ? text.trim() : null, error: null };
-      }
-
-      const msg = json?.error?.message ?? `HTTP ${response.status}`;
-      lastError = `Gemini (${model}): ${msg}`;
-
-      if (![404, 429, 503].includes(response.status)) {
-        return { rawText: null, error: lastError };
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : 'Network error calling Gemini.';
+    if (!manipulated.base64) {
+      return { ok: false, hosNo: null, patientName: null, labNo: barcode, bsYear: null, error: 'Failed to prepare sticker image.' };
     }
-  }
 
-  return { rawText: null, error: lastError };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+
+    const response = await fetch(DEFAULT_API_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        image_base64: manipulated.base64,
+        barcode,
+      }),
+    });
+    clearTimeout(timeout);
+
+    const json = await response.json();
+
+    if (!response.ok || !json?.ok) {
+      return {
+        ok: false,
+        hosNo: null,
+        patientName: null,
+        labNo: barcode,
+        bsYear: null,
+        error: json?.error ?? `Server OCR returned HTTP ${response.status}.`,
+      };
+    }
+
+    return {
+      ok: true,
+      hosNo: json.hos_no ?? null,
+      patientName: json.patient_name ?? null,
+      labNo: json.lab_no ?? barcode,
+      bsYear: json.bs_year ?? null,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      hosNo: null,
+      patientName: null,
+      labNo: barcode,
+      bsYear: null,
+      error: err instanceof Error ? err.message : 'Unable to reach OCR server.',
+    };
+  }
 }

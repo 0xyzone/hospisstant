@@ -16,7 +16,8 @@
     "android": {
       "package": "np.com.suminshrestha.hospisstant",
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#09090B",
@@ -38,6 +39,11 @@
     ],
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "49d3154b-0dee-494f-95e6-2624205df20a"
+      }
     }
   }
 }

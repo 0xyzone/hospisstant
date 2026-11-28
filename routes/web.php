@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\Api\MobileStickerOcrController;
 use App\Http\Controllers\DocumentExportController;
 use App\Http\Controllers\DocumentFileController;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -20,6 +22,11 @@ Route::get('/download-app', function () {
 })->name('app.download');
 
 Route::get('/login', fn () => redirect()->route('filament.admin.auth.login'))->name('login');
+
+Route::post('/api/mobile/ocr-sticker', MobileStickerOcrController::class)
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->middleware('throttle:30,1')
+    ->name('api.mobile.ocr-sticker');
 
 Route::middleware(['auth'])->group(function (): void {
     Route::get('/private-files/{documentFile}/view', [DocumentFileController::class, 'view'])

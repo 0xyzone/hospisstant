@@ -393,6 +393,36 @@ TEXT;
         $this->assertSame('2083', $parsedFaded['bs_year']);
     }
 
+    public function test_mobile_ocr_sticker_api_extracts_fields_using_server_gemini_key(): void
+    {
+        \App\Models\SystemSetting::setValue('ocr.gemini_api_key', 'test-gemini-key', 'ocr', true);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => "82167118 - NABIN LAL SHRESTH\n58 Y/M\nIPD\nLabNo 177770\n2083/08/12>>21:33:32",
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/mobile/ocr-sticker', [
+            'image_base64' => base64_encode('fake-jpeg-bytes'),
+            'barcode' => '177770',
+        ])
+            ->assertOk()
+            ->assertJson([
+                'ok' => true,
+                'hos_no' => '82167118',
+                'patient_name' => 'NABIN LAL SHRESTH',
+                'lab_no' => '177770',
+                'bs_year' => '2083',
+            ]);
+    }
+
     public function test_gemini_ocr_provider_transcribes_document_image(): void
     {
         \App\Models\SystemSetting::setValue('ocr.gemini_api_key', 'test-gemini-key', 'ocr', true);
