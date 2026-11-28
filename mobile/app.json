@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Hospisstant Lab Scanner",
+    "slug": "hospisstant-lab-scanner",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "np.com.suminshrestha.hospisstant",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Camera access is required to scan hospital lab sticker barcodes and patient numbers."
+      }
+    },
+    "android": {
+      "package": "np.com.suminshrestha.hospisstant",
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#09090B",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Hospisstant Lab Scanner to access your camera to scan lab stickers."
+        }
+      ],
+      "expo-web-browser",
+      "expo-secure-store"
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
