@@ -87,195 +87,196 @@
             }
         }"
         x-on:livewire:navigating.window="stopCamera()"
-        class="space-y-6"
+        class="hosp-stack"
     >
         {{-- Context Selection Card --}}
-        <div class="grid grid-cols-1 gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-900 md:grid-cols-2 lg:grid-cols-4">
-            <div>
-                <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Search / Select Patient (Optional)</label>
-                <input
-                    type="text"
-                    wire:model.live.debounce.300ms="patientSearch"
-                    placeholder="Name, PAT ID, or phone..."
-                    class="mb-2 w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800"
-                />
-                <select wire:model.live="patient_id" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800">
-                    <option value="">-- Detect via OCR --</option>
-                    @foreach ($this->patientOptions as $patient)
-                        <option value="{{ $patient->id }}">{{ $patient->patient_code }} · {{ $patient->full_name }} {{ $patient->phone ? "({$patient->phone})" : '' }}</option>
-                    @endforeach
-                </select>
-            </div>
+        <x-filament::section heading="Document Context (Optional)">
+            <div class="hosp-grid-4">
+                <div>
+                    <label class="hosp-label">Search / Select Patient</label>
+                    <input
+                        type="text"
+                        wire:model.live.debounce.300ms="patientSearch"
+                        placeholder="Name, PAT ID, or phone..."
+                        class="hosp-input"
+                        style="margin-bottom: 0.5rem;"
+                    />
+                    <select wire:model.live="patient_id" class="hosp-select">
+                        <option value="">-- Detect via OCR --</option>
+                        @foreach ($this->patientOptions as $patient)
+                            <option value="{{ $patient->id }}">{{ $patient->patient_code }} · {{ $patient->full_name }} {{ $patient->phone ? "({$patient->phone})" : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
 
-            <div>
-                <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Hospital (Optional)</label>
-                <select wire:model="hospital_id" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800">
-                    <option value="">-- Detect via OCR --</option>
-                    @foreach ($this->hospitals as $hospital)
-                        <option value="{{ $hospital->id }}">{{ $hospital->name }} ({{ $hospital->code }})</option>
-                    @endforeach
-                </select>
-                <label class="mb-1 mt-3 block text-xs font-medium text-gray-600 dark:text-gray-300">Document Date (AD)</label>
-                <input type="date" wire:model="document_date" class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800" />
-            </div>
+                <div>
+                    <label class="hosp-label">Hospital</label>
+                    <select wire:model="hospital_id" class="hosp-select" style="margin-bottom: 0.75rem;">
+                        <option value="">-- Detect via OCR --</option>
+                        @foreach ($this->hospitals as $hospital)
+                            <option value="{{ $hospital->id }}">{{ $hospital->name }} ({{ $hospital->code }})</option>
+                        @endforeach
+                    </select>
+                    <label class="hosp-label">Document Date (AD)</label>
+                    <input type="date" wire:model="document_date" class="hosp-input" />
+                </div>
 
-            <div>
-                <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Hospital Visit / Encounter</label>
-                <select wire:model="encounter_id" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800">
-                    <option value="">-- Suggest / Create later --</option>
-                    @foreach ($this->encounterOptions as $enc)
-                        <option value="{{ $enc->id }}">{{ $enc->encounter_code }} · {{ $enc->hospital?->short_name }} ({{ $enc->visit_date?->format('Y-m-d') }})</option>
-                    @endforeach
-                </select>
-                <label class="mb-1 mt-3 block text-xs font-medium text-gray-600 dark:text-gray-300">Category (Optional)</label>
-                <select wire:model="document_category_id" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800">
-                    <option value="">-- Auto-classify via OCR --</option>
-                    @foreach ($this->categories as $cat)
-                        <option value="{{ $cat->id }}">{{ $cat->name }}</option>
-                    @endforeach
-                </select>
-            </div>
+                <div>
+                    <label class="hosp-label">Hospital Visit / Encounter</label>
+                    <select wire:model="encounter_id" class="hosp-select" style="margin-bottom: 0.75rem;">
+                        <option value="">-- Suggest / Create later --</option>
+                        @foreach ($this->encounterOptions as $enc)
+                            <option value="{{ $enc->id }}">{{ $enc->encounter_code }} · {{ $enc->hospital?->short_name }} ({{ $enc->visit_date?->format('Y-m-d') }})</option>
+                        @endforeach
+                    </select>
+                    <label class="hosp-label">Category</label>
+                    <select wire:model="document_category_id" class="hosp-select">
+                        <option value="">-- Auto-classify via OCR --</option>
+                        @foreach ($this->categories as $cat)
+                            <option value="{{ $cat->id }}">{{ $cat->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
 
-            <div>
-                <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Document Title (Optional)</label>
-                <input type="text" wire:model="documentTitle" placeholder="e.g., Bir Hospital OPD Bill" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800" />
-                <label class="mb-1 mt-3 block text-xs font-medium text-gray-600 dark:text-gray-300">Notes</label>
-                <input type="text" wire:model="notes" placeholder="Optional remarks" class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800" />
+                <div>
+                    <label class="hosp-label">Document Title</label>
+                    <input type="text" wire:model="documentTitle" placeholder="e.g., Bir Hospital OPD Bill" class="hosp-input" style="margin-bottom: 0.75rem;" />
+                    <label class="hosp-label">Notes</label>
+                    <input type="text" wire:model="notes" placeholder="Optional remarks" class="hosp-input" />
+                </div>
             </div>
-        </div>
+        </x-filament::section>
 
         {{-- Mode Switcher --}}
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="hosp-tabs">
             <button
                 type="button"
                 @click="mode = 'camera'"
-                :class="mode === 'camera' ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300 dark:bg-gray-800 dark:text-gray-200'"
-                class="rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition"
+                :class="mode === 'camera' ? 'hosp-btn hosp-btn-primary' : 'hosp-btn hosp-btn-secondary'"
             >
                 Mobile / Webcam Scanner
             </button>
             <button
                 type="button"
                 @click="mode = 'upload'; stopCamera()"
-                :class="mode === 'upload' ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 border border-gray-300 dark:bg-gray-800 dark:text-gray-200'"
-                class="rounded-lg px-4 py-2 text-sm font-medium shadow-sm transition"
+                :class="mode === 'upload' ? 'hosp-btn hosp-btn-primary' : 'hosp-btn hosp-btn-secondary'"
             >
                 Upload Images / PDFs (Batch)
             </button>
         </div>
 
         {{-- Camera Scanner Workspace --}}
-        <div x-show="mode === 'camera'" class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <div class="lg:col-span-2 rounded-xl border border-gray-200 bg-gray-950 p-4 text-white shadow-sm">
+        <div x-show="mode === 'camera'" class="hosp-grid-3">
+            <div class="hosp-scanner-box hosp-col-span-2">
                 <template x-if="cameraError">
-                    <div class="mb-3 rounded-lg bg-red-900/60 p-3 text-sm text-red-200" x-text="cameraError"></div>
+                    <div style="margin-bottom: 0.75rem; border-radius: 0.5rem; background: rgba(127,29,29,0.6); padding: 0.75rem; font-size: 0.875rem; color: #fecaca;" x-text="cameraError"></div>
                 </template>
 
-                <div class="relative flex min-h-[360px] items-center justify-center overflow-hidden rounded-lg bg-black">
-                    <video x-ref="video" autoplay playsinline x-show="cameraActive && !previewDataUrl" class="max-h-[480px] w-full object-contain"></video>
-                    <canvas x-ref="canvas" class="hidden"></canvas>
+                <div class="hosp-camera-viewport">
+                    <video x-ref="video" autoplay playsinline x-show="cameraActive && !previewDataUrl" style="max-height: 480px; width: 100%; object-fit: contain;"></video>
+                    <canvas x-ref="canvas" style="display: none;"></canvas>
 
-                    {{-- Document Framing Guide Overlay --}}
-                    <div x-show="cameraActive && !previewDataUrl" class="pointer-events-none absolute inset-6 rounded-lg border-2 border-dashed border-emerald-400/70"></div>
+                    <div x-show="cameraActive && !previewDataUrl" class="hosp-camera-guide"></div>
 
-                    {{-- Captured Preview with Live Enhancement & Crop Box --}}
                     <template x-if="previewDataUrl">
-                        <div class="relative flex max-h-[480px] w-full items-center justify-center overflow-hidden">
-                            <img :src="previewDataUrl" :style="filterStyle" class="max-h-[460px] object-contain transition-transform duration-200" />
+                        <div style="position: relative; display: flex; max-height: 480px; width: 100%; align-items: center; justify-content: center; overflow: hidden;">
+                            <img :src="previewDataUrl" :style="filterStyle" style="max-height: 460px; object-fit: contain; transition: transform 0.2s;" />
                             <div
                                 x-show="cropEnabled"
                                 :style="`left:${cropX}%; top:${cropY}%; width:${cropW}%; height:${cropH}%;`"
-                                class="pointer-events-none absolute border-2 border-amber-400 bg-amber-400/10"
+                                style="pointer-events: none; position: absolute; border: 2px solid #fbbf24; background: rgba(251,191,36,0.1);"
                             ></div>
                         </div>
                     </template>
 
-                    <div x-show="!cameraActive && !previewDataUrl" class="text-center text-gray-400">
-                        <p class="mb-3 text-sm">Start camera to scan hospital bills, prescriptions, or lab reports.</p>
-                        <button type="button" @click="startCamera()" class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">
+                    <div x-show="!cameraActive && !previewDataUrl" style="text-align: center; color: #9ca3af; padding: 1.5rem;">
+                        <p style="margin-bottom: 0.75rem; font-size: 0.875rem;">Start camera to scan hospital bills, prescriptions, or lab reports.</p>
+                        <button type="button" @click="startCamera()" class="hosp-btn hosp-btn-success">
                             Start Camera
                         </button>
                     </div>
                 </div>
 
-                <div class="mt-4 flex flex-wrap items-center justify-center gap-3">
-                    <button type="button" x-show="cameraActive && !previewDataUrl" @click="captureFrame()" class="rounded-full bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white shadow hover:bg-emerald-500">
+                <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem;">
+                    <button type="button" x-show="cameraActive && !previewDataUrl" @click="captureFrame()" class="hosp-btn hosp-btn-success">
                         Capture Page
                     </button>
-                    <button type="button" x-show="cameraActive && !previewDataUrl" @click="stopCamera()" class="rounded-lg bg-gray-700 px-4 py-2 text-sm text-gray-200 hover:bg-gray-600">
+                    <button type="button" x-show="cameraActive && !previewDataUrl" @click="stopCamera()" class="hosp-btn hosp-btn-secondary">
                         Stop Camera
                     </button>
-                    <button type="button" x-show="previewDataUrl" @click="retake()" class="rounded-lg bg-gray-700 px-4 py-2 text-sm text-gray-200 hover:bg-gray-600">
+                    <button type="button" x-show="previewDataUrl" @click="retake()" class="hosp-btn hosp-btn-secondary">
                         Retake
                     </button>
-                    <button type="button" x-show="previewDataUrl" @click="confirmCapturedPage()" class="rounded-lg bg-primary-600 px-5 py-2 text-sm font-semibold text-white hover:bg-primary-500">
+                    <button type="button" x-show="previewDataUrl" @click="confirmCapturedPage()" class="hosp-btn hosp-btn-primary">
                         Add Page to Queue
                     </button>
                 </div>
             </div>
 
             {{-- Enhancement & Crop Controls --}}
-            <div class="space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-900">
-                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Scan Enhancement & Crop</h3>
-                <p class="text-xs text-gray-500">Original captured bytes are always preserved separately.</p>
+            <div class="hosp-card hosp-stack" style="gap: 1rem;">
+                <div>
+                    <h3 style="font-size: 0.875rem; font-weight: 700;">Scan Enhancement &amp; Crop</h3>
+                    <p style="font-size: 0.75rem; color: #71717a;">Original captured bytes are always preserved separately.</p>
+                </div>
 
-                <div class="flex gap-2">
-                    <button type="button" @click="rotate = (rotate - 90) % 360" class="flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium dark:border-gray-600">Rotate -90°</button>
-                    <button type="button" @click="rotate = (rotate + 90) % 360" class="flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium dark:border-gray-600">Rotate +90°</button>
-                    <button type="button" @click="rotate = 0; brightness = 4; contrast = 12; sharpen = 10; grayscale = false" class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs dark:border-gray-600">Reset</button>
+                <div style="display: flex; gap: 0.5rem;">
+                    <button type="button" @click="rotate = (rotate - 90) % 360" class="hosp-btn hosp-btn-secondary hosp-btn-sm" style="flex: 1;">Rotate -90°</button>
+                    <button type="button" @click="rotate = (rotate + 90) % 360" class="hosp-btn hosp-btn-secondary hosp-btn-sm" style="flex: 1;">Rotate +90°</button>
+                    <button type="button" @click="rotate = 0; brightness = 4; contrast = 12; sharpen = 10; grayscale = false" class="hosp-btn hosp-btn-secondary hosp-btn-sm">Reset</button>
                 </div>
 
                 <div>
-                    <label class="flex justify-between text-xs text-gray-600 dark:text-gray-300"><span>Brightness</span><span x-text="brightness"></span></label>
-                    <input type="range" min="-40" max="40" x-model="brightness" class="w-full" />
+                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Brightness</span><span x-text="brightness"></span></label>
+                    <input type="range" min="-40" max="40" x-model="brightness" style="width: 100%;" />
                 </div>
 
                 <div>
-                    <label class="flex justify-between text-xs text-gray-600 dark:text-gray-300"><span>Contrast / Shadow Cleanup</span><span x-text="contrast"></span></label>
-                    <input type="range" min="-30" max="50" x-model="contrast" class="w-full" />
+                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Contrast / Shadow Cleanup</span><span x-text="contrast"></span></label>
+                    <input type="range" min="-30" max="50" x-model="contrast" style="width: 100%;" />
                 </div>
 
                 <div>
-                    <label class="flex justify-between text-xs text-gray-600 dark:text-gray-300"><span>Sharpen</span><span x-text="sharpen"></span></label>
-                    <input type="range" min="0" max="30" x-model="sharpen" class="w-full" />
+                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Sharpen</span><span x-text="sharpen"></span></label>
+                    <input type="range" min="0" max="30" x-model="sharpen" style="width: 100%;" />
                 </div>
 
-                <div class="flex items-center justify-between">
-                    <label class="text-xs font-medium text-gray-700 dark:text-gray-300">Print Grayscale Mode</label>
-                    <input type="checkbox" x-model="grayscale" class="rounded border-gray-300" />
-                </div>
+                <label style="display: flex; align-items: center; justify-content: space-between; font-size: 0.8125rem; cursor: pointer;">
+                    <span>Print Grayscale Mode</span>
+                    <input type="checkbox" x-model="grayscale" />
+                </label>
 
-                <div class="flex items-center justify-between">
-                    <label class="text-xs font-medium text-gray-700 dark:text-gray-300">Manual Crop Box</label>
-                    <input type="checkbox" x-model="cropEnabled" class="rounded border-gray-300" />
-                </div>
+                <label style="display: flex; align-items: center; justify-content: space-between; font-size: 0.8125rem; cursor: pointer;">
+                    <span>Manual Crop Box</span>
+                    <input type="checkbox" x-model="cropEnabled" />
+                </label>
 
-                <div x-show="cropEnabled" class="grid grid-cols-2 gap-2 text-xs">
-                    <div>Left % <input type="number" min="0" max="80" x-model="cropX" class="w-full rounded border px-2 py-1 dark:bg-gray-800" /></div>
-                    <div>Top % <input type="number" min="0" max="80" x-model="cropY" class="w-full rounded border px-2 py-1 dark:bg-gray-800" /></div>
-                    <div>Width % <input type="number" min="10" max="100" x-model="cropW" class="w-full rounded border px-2 py-1 dark:bg-gray-800" /></div>
-                    <div>Height % <input type="number" min="10" max="100" x-model="cropH" class="w-full rounded border px-2 py-1 dark:bg-gray-800" /></div>
+                <div x-show="cropEnabled" class="hosp-grid-2" style="gap: 0.5rem; font-size: 0.75rem;">
+                    <div><span class="hosp-label">Left %</span><input type="number" min="0" max="80" x-model="cropX" class="hosp-input" /></div>
+                    <div><span class="hosp-label">Top %</span><input type="number" min="0" max="80" x-model="cropY" class="hosp-input" /></div>
+                    <div><span class="hosp-label">Width %</span><input type="number" min="10" max="100" x-model="cropW" class="hosp-input" /></div>
+                    <div><span class="hosp-label">Height %</span><input type="number" min="10" max="100" x-model="cropH" class="hosp-input" /></div>
                 </div>
             </div>
         </div>
 
         {{-- File / Batch Upload Workspace --}}
-        <div x-show="mode === 'upload'" class="rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center dark:border-gray-700 dark:bg-gray-900">
+        <div x-show="mode === 'upload'" class="hosp-upload-zone">
             <input
                 type="file"
                 wire:model="uploadedFiles"
                 multiple
                 accept="image/*,.pdf"
-                class="mx-auto block w-full max-w-md text-sm text-gray-600 file:mr-4 file:rounded-lg file:border-0 file:bg-primary-600 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-primary-500"
+                style="font-size: 0.875rem;"
             />
-            <p class="mt-2 text-xs text-gray-500">Supports JPG, PNG, WebP, and multi-page PDFs. Originals are stored privately without destructive compression.</p>
+            <p style="margin-top: 0.75rem; font-size: 0.75rem; color: #71717a;">
+                Supports JPG, PNG, WebP, and multi-page PDFs. Originals are stored privately without destructive compression.
+            </p>
 
             @if (count($uploadedFiles) > 0)
-                <div class="mt-4 flex flex-wrap justify-center gap-2">
+                <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;">
                     @foreach ($uploadedFiles as $file)
-                        <span class="rounded-full bg-primary-50 px-3 py-1 text-xs font-medium text-primary-700 dark:bg-primary-950 dark:text-primary-300">
-                            {{ $file->getClientOriginalName() }}
-                        </span>
+                        <span class="hosp-badge hosp-badge-info">{{ $file->getClientOriginalName() }}</span>
                     @endforeach
                 </div>
             @endif
@@ -283,21 +284,20 @@
 
         {{-- Queued Captured Pages --}}
         @if (count($capturedPages) > 0)
-            <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-900">
-                <h3 class="mb-3 text-sm font-semibold text-gray-900 dark:text-white">Captured Pages Ready ({{ count($capturedPages) }})</h3>
-                <div class="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6">
+            <x-filament::section heading="Captured Pages Ready ({{ count($capturedPages) }})">
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 1rem;">
                     @foreach ($capturedPages as $idx => $page)
-                        <div class="relative overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700">
-                            <img src="{{ $page['dataUrl'] }}" class="h-32 w-full object-cover" />
-                            <button type="button" wire:click="removeCapturedPage({{ $idx }})" class="absolute right-1 top-1 rounded bg-red-600 px-1.5 py-0.5 text-xs text-white">×</button>
-                            <div class="p-1.5 text-center text-xs text-gray-600 dark:text-gray-300">Page {{ $idx + 1 }}</div>
+                        <div style="position: relative; overflow: hidden; border-radius: 0.5rem; border: 1px solid #d1d5db;">
+                            <img src="{{ $page['dataUrl'] }}" style="height: 8rem; width: 100%; object-fit: cover;" />
+                            <button type="button" wire:click="removeCapturedPage({{ $idx }})" style="position: absolute; right: 0.25rem; top: 0.25rem; border-radius: 0.25rem; background: #dc2626; padding: 0.125rem 0.375rem; font-size: 0.75rem; color: #fff; border: none; cursor: pointer;">×</button>
+                            <div style="padding: 0.375rem; text-align: center; font-size: 0.75rem;">Page {{ $idx + 1 }}</div>
                         </div>
                     @endforeach
                 </div>
-            </div>
+            </x-filament::section>
         @endif
 
-        <div class="flex justify-end">
+        <div style="display: flex; justify-content: flex-end;">
             <x-filament::button wire:click="saveDocuments" wire:loading.attr="disabled" size="lg" icon="heroicon-o-cloud-arrow-up">
                 Save &amp; Process Documents
             </x-filament::button>
