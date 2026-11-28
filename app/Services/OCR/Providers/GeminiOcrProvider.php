@@ -34,7 +34,7 @@ class GeminiOcrProvider implements OcrProviderInterface
         $mimeType = $this->detectMimeType($absoluteFilePath);
         $prompt = 'Transcribe all visible text from this hospital bill, invoice, receipt, prescription, or medical report verbatim (both English and Nepali Unicode). Preserve line breaks and labels like Name, Age/Gender, Hos. No., IP No., Invoice No., Receipt No., Bill No., Inv. Date, Rec. Date, Sub Total, Discount, Total, Paid Amount, Due Amount, and LabNo. Do not invent or summarize.';
 
-        $models = ['gemini-3.8-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+        $models = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
         $lastError = 'Gemini API request failed.';
 
         foreach ($models as $model) {
