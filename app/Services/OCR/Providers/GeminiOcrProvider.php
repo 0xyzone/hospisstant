@@ -35,8 +35,15 @@ class GeminiOcrProvider implements OcrProviderInterface
         $prompt = 'Transcribe all visible text from this hospital bill, invoice, receipt, prescription, or medical report verbatim (both English and Nepali Unicode). Preserve line breaks and labels like Name, Age/Gender, Hos. No., IP No., Invoice No., Receipt No., Bill No., Inv. Date, Rec. Date, Sub Total, Discount, Total, Paid Amount, Due Amount, and LabNo. Do not invent or summarize.';
 
         try {
-            $response = Http::timeout(45)->post(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={$apiKey}",
+            $response = Http::connectTimeout(10)
+                ->timeout(35)
+                ->withOptions([
+                    'curl' => [
+                        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+                    ],
+                ])
+                ->post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={$apiKey}",
                 [
                     'contents' => [[
                         'parts' => [
