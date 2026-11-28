@@ -48,18 +48,38 @@ class DocumentExportController extends Controller
             $html = (string) $disk->get($file->file_path);
             $sanitizedHtml = preg_replace('/<script\b[^>]*>(.*?)<\/script>/is', '', $html) ?? $html;
 
+            // Normalize malformed/unclosed table tags that can trigger DomPDF Cellmap errors
+            $dom = new \DOMDocument();
+            libxml_use_internal_errors(true);
+            $dom->loadHTML('<?xml encoding="utf-8" ?>' . $sanitizedHtml, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+            libxml_clear_errors();
+            $normalizedHtml = $dom->saveHTML() ?: $sanitizedHtml;
+
             AuditService::log('document.printed', $document, null, [
                 'version' => $version,
                 'type' => 'html_to_pdf',
                 'grayscale' => $grayscale,
             ]);
 
-            $pdf = Pdf::setOption([
-                'isRemoteEnabled' => true,
-                'isHtml5ParserEnabled' => true,
-            ])->loadHTML($sanitizedHtml)->setPaper('a4', 'portrait');
+            try {
+                $pdf = Pdf::setOption([
+                    'isRemoteEnabled' => true,
+                    'isHtml5ParserEnabled' => true,
+                ])->loadHTML($normalizedHtml)->setPaper('a4', 'portrait');
 
-            return $pdf->stream("{$document->document_code}_{$version}.pdf");
+                return response($pdf->output(), 200, [
+                    'Content-Type' => 'application/pdf',
+                    'Content-Disposition' => 'inline; filename="' . $document->document_code . '_' . $version . '.pdf"',
+                ]);
+            } catch (\Throwable) {
+                $plainHtml = preg_replace('/<style\b[^>]*>(.*?)<\/style>/is', '', $normalizedHtml) ?? $normalizedHtml;
+                $pdf = Pdf::setOption([
+                    'isRemoteEnabled' => true,
+                    'isHtml5ParserEnabled' => true,
+                ])->loadHTML($plainHtml)->setPaper('a4', 'portrait');
+
+                return $pdf->stream("{$document->document_code}_{$version}.pdf");
+            }
         }
 
         $imageData = base64_encode($disk->get($file->file_path));
