@@ -301,5 +301,9 @@ TEXT;
         $this->assertSame('text/html', $doc->originalFile?->mime_type);
         $this->assertStringContainsString('Hemoglobin: 13.5 g/dL', (string) $doc->latestOcrResult?->raw_text);
         $this->assertDatabaseHas('audit_logs', ['event' => 'document.fetched_from_portal', 'auditable_id' => $doc->id]);
+
+        $this->get(route('documents.print-pdf', ['document' => $doc->id]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
     }
 }

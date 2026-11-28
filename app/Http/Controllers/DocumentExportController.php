@@ -44,6 +44,24 @@ class DocumentExportController extends Controller
             ]);
         }
 
+        if (str_starts_with((string) $file->mime_type, 'text/html')) {
+            $html = (string) $disk->get($file->file_path);
+            $sanitizedHtml = preg_replace('/<script\b[^>]*>(.*?)<\/script>/is', '', $html) ?? $html;
+
+            AuditService::log('document.printed', $document, null, [
+                'version' => $version,
+                'type' => 'html_to_pdf',
+                'grayscale' => $grayscale,
+            ]);
+
+            $pdf = Pdf::setOption([
+                'isRemoteEnabled' => true,
+                'isHtml5ParserEnabled' => true,
+            ])->loadHTML($sanitizedHtml)->setPaper('a4', 'portrait');
+
+            return $pdf->stream("{$document->document_code}_{$version}.pdf");
+        }
+
         $imageData = base64_encode($disk->get($file->file_path));
         $dataUri = "data:{$file->mime_type};base64,{$imageData}";
 
