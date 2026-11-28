@@ -15,6 +15,8 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
+use Illuminate\Support\Facades\Blade;
 // use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -36,6 +38,12 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Sky,
             ])
+            ->renderHook(
+                PanelsRenderHook::USER_MENU_BEFORE,
+                fn (): string => Blade::render(
+                    '<a href="{{ route(\'app.download\') }}" target="_blank" rel="noopener" class="hosp-btn hosp-btn-primary hosp-btn-sm" style="margin-right: 0.5rem;">Download App</a>'
+                )
+            )
             ->navigationGroups([
                 NavigationGroup::make('Document Workflow'),
                 NavigationGroup::make('Patient Care'),
