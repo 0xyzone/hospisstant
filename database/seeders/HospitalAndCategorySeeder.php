@@ -24,9 +24,15 @@ class HospitalAndCategorySeeder extends Seeder
                 'ocr_profile' => [
                     'aliases' => ['Bir Hospital', 'वीर अस्पताल', 'NAMS', 'National Academy of Medical Sciences'],
                     'reg_prefix' => 'BH',
-                    'reg_regex' => '/(?:BH|Reg(?:istration)?\s*No\.?)[:\s-]*([A-Z0-9\-\/]+)/i',
+                    'reg_regex' => '/(?:BH|Hos\.?\s*No\.?|Reg(?:istration)?\s*No\.?)[:\s-]*([A-Z0-9\-\/]+)/i',
                     'bill_regex' => '/(?:Bill|Receipt|Inv)\s*No\.?[:\s-]*([A-Z0-9\-\/]+)/i',
                     'date_format' => 'Y-m-d',
+                    'lab_portal' => [
+                        'driver' => 'merodoctor',
+                        'base_url' => 'https://labreport.merodoctor.com',
+                        'hospital_id' => '117',
+                        'url_template' => '{base_url}/user/getreport/{hospital_id}/{hos_no}/{bs_year}-N{lab_no}',
+                    ],
                 ],
                 'is_active' => true,
             ],

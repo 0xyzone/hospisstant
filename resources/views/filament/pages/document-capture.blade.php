@@ -18,6 +18,75 @@
             cropW: 90,
             cropH: 90,
 
+            barcodeScanning: false,
+            barcodeStream: null,
+            barcodeTimer: null,
+            barcodeStatus: '',
+            barcodeError: null,
+            hosNo: @entangle('hos_no'),
+            labNo: @entangle('lab_no'),
+            bsYear: @entangle('bs_year'),
+
+            async startBarcodeScanner() {
+                this.barcodeError = null;
+                this.barcodeStatus = 'Starting rear camera...';
+                try {
+                    this.barcodeStream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                        audio: false
+                    });
+                    this.$refs.barcodeVideo.srcObject = this.barcodeStream;
+                    this.barcodeScanning = true;
+
+                    if ('BarcodeDetector' in window) {
+                        const detector = new BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'itf', 'codabar', 'qr_code'] });
+                        this.barcodeStatus = 'Point camera at the Lab Sticker barcode...';
+                        this.barcodeTimer = setInterval(async () => {
+                            if (!this.barcodeScanning || !this.$refs.barcodeVideo || this.$refs.barcodeVideo.readyState < 2) return;
+                            try {
+                                const codes = await detector.detect(this.$refs.barcodeVideo);
+                                if (codes.length > 0 && codes[0].rawValue) {
+                                    this.onBarcodeDetected(codes[0].rawValue);
+                                }
+                            } catch (_) {}
+                        }, 250);
+                    } else {
+                        this.barcodeStatus = 'Loading cross-browser barcode scanner...';
+                        const mod = await import('https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm');
+                        const reader = new mod.BrowserMultiFormatReader();
+                        this.barcodeStatus = 'Point camera at the Lab Sticker barcode...';
+                        reader.decodeFromVideoElement(this.$refs.barcodeVideo, (result) => {
+                            if (result && result.getText()) {
+                                this.onBarcodeDetected(result.getText());
+                            }
+                        });
+                    }
+                } catch (e) {
+                    this.barcodeError = 'Camera unavailable or permission denied. You can also type the Lab No manually below.';
+                    this.barcodeStatus = '';
+                }
+            },
+
+            onBarcodeDetected(rawValue) {
+                const cleaned = String(rawValue).trim();
+                this.labNo = cleaned;
+                $wire.set('lab_no', cleaned);
+                this.barcodeStatus = 'Detected Lab No: ' + cleaned;
+                this.stopBarcodeScanner();
+            },
+
+            stopBarcodeScanner() {
+                if (this.barcodeTimer) {
+                    clearInterval(this.barcodeTimer);
+                    this.barcodeTimer = null;
+                }
+                if (this.barcodeStream) {
+                    this.barcodeStream.getTracks().forEach(t => t.stop());
+                    this.barcodeStream = null;
+                }
+                this.barcodeScanning = false;
+            },
+
             async startCamera() {
                 this.cameraError = null;
                 try {
@@ -86,7 +155,7 @@
                 return `filter: brightness(${b}%) contrast(${c}%) ${g}; transform: rotate(${this.rotate}deg);`;
             }
         }"
-        x-on:livewire:navigating.window="stopCamera()"
+        x-on:livewire:navigating.window="stopCamera(); stopBarcodeScanner()"
         class="hosp-stack"
     >
         {{-- Context Selection Card --}}
@@ -158,10 +227,17 @@
             </button>
             <button
                 type="button"
-                @click="mode = 'upload'; stopCamera()"
+                @click="mode = 'upload'; stopCamera(); stopBarcodeScanner()"
                 :class="mode === 'upload' ? 'hosp-btn hosp-btn-primary' : 'hosp-btn hosp-btn-secondary'"
             >
                 Upload Images / PDFs (Batch)
+            </button>
+            <button
+                type="button"
+                @click="mode = 'barcode'; stopCamera()"
+                :class="mode === 'barcode' ? 'hosp-btn hosp-btn-primary' : 'hosp-btn hosp-btn-secondary'"
+            >
+                Scan Lab Barcode
             </button>
         </div>
 
@@ -280,6 +356,66 @@
                     @endforeach
                 </div>
             @endif
+        </div>
+
+        {{-- Lab Barcode Scanner Workspace --}}
+        <div x-show="mode === 'barcode'" class="hosp-grid-2">
+            <div class="hosp-scanner-box">
+                <template x-if="barcodeError">
+                    <div style="margin-bottom: 0.75rem; border-radius: 0.5rem; background: rgba(127,29,29,0.6); padding: 0.75rem; font-size: 0.875rem; color: #fecaca;" x-text="barcodeError"></div>
+                </template>
+                <div class="hosp-camera-viewport" style="min-height: 300px;">
+                    <video x-ref="barcodeVideo" autoplay playsinline x-show="barcodeScanning" style="max-height: 380px; width: 100%; object-fit: contain;"></video>
+                    <div x-show="barcodeScanning" class="hosp-camera-guide" style="inset: 25% 15%; border-color: rgba(56, 189, 248, 0.85);"></div>
+                    <div x-show="!barcodeScanning" style="text-align: center; color: #9ca3af; padding: 1.5rem;">
+                        <p style="margin-bottom: 0.75rem; font-size: 0.875rem;">Scan the Lab Sticker barcode (e.g., Bir Hospital LabNo 177478) to fetch the report directly.</p>
+                        <button type="button" @click="startBarcodeScanner()" class="hosp-btn hosp-btn-primary">
+                            Start Barcode Scanner
+                        </button>
+                    </div>
+                </div>
+                <div style="margin-top: 0.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                    <span style="font-size: 0.75rem; color: #34d399;" x-text="barcodeStatus"></span>
+                    <button type="button" x-show="barcodeScanning" @click="stopBarcodeScanner()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
+                        Stop Scanner
+                    </button>
+                </div>
+            </div>
+
+            <div class="hosp-card hosp-stack" style="gap: 1rem;">
+                <div>
+                    <h3 style="font-size: 0.9375rem; font-weight: 700;">Fetch Lab Report from Hospital Portal</h3>
+                    <p style="font-size: 0.75rem; color: #71717a;">Select the Hospital (e.g., Bir Hospital) above, then scan or enter the Hospital No and Lab No.</p>
+                </div>
+
+                <div>
+                    <label class="hosp-label">Hospital No (Hos. No. / Username)</label>
+                    <input type="text" wire:model.live.debounce.300ms="hos_no" placeholder="e.g., 82167118" class="hosp-input" />
+                </div>
+
+                <div class="hosp-grid-2" style="gap: 0.75rem;">
+                    <div>
+                        <label class="hosp-label">Lab No (from Barcode)</label>
+                        <input type="text" wire:model.live.debounce.300ms="lab_no" placeholder="e.g., 177478" class="hosp-input" />
+                    </div>
+                    <div>
+                        <label class="hosp-label">BS Year</label>
+                        <input type="text" wire:model.live.debounce.300ms="bs_year" placeholder="e.g., 2083" class="hosp-input" />
+                    </div>
+                </div>
+
+                @if ($this->labReportPreviewUrl)
+                    <div style="border-radius: 0.5rem; background: rgba(2, 132, 199, 0.08); padding: 0.625rem 0.75rem; font-size: 0.75rem; word-break: break-all;">
+                        <span style="font-weight: 600;">Target URL:</span> {{ $this->labReportPreviewUrl }}
+                    </div>
+                @endif
+
+                <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+                    <x-filament::button wire:click="fetchLabReport" wire:loading.attr="disabled" color="success" icon="heroicon-o-arrow-down-tray">
+                        Fetch &amp; Save Lab Report
+                    </x-filament::button>
+                </div>
+            </div>
         </div>
 
         {{-- Queued Captured Pages --}}

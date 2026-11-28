@@ -14,12 +14,14 @@ use App\Models\User;
 use App\Services\AI\DocumentIntelligenceService;
 use App\Services\Document\DocumentRelationshipService;
 use App\Services\Document\ImageProcessingService;
+use App\Services\Lab\LabReportFetcherService;
 use App\Services\Nepal\BikramSambatService;
 use App\Services\PatientMatchingService;
 use Database\Seeders\HospitalAndCategorySeeder;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -261,5 +263,43 @@ TEXT;
         $this->actingAs($viewer);
         $this->assertFalse($viewer->can('documents.upload'));
         $this->assertFalse($viewer->can('settings.manage'));
+    }
+
+    public function test_lab_report_fetcher_builds_merodoctor_url_and_archives_report(): void
+    {
+        Storage::fake('private');
+
+        $admin = User::where('email', 'admin@hospisstant.test')->firstOrFail();
+        $this->actingAs($admin);
+
+        $bir = Hospital::where('code', 'BIR')->firstOrFail();
+        $patient = Patient::create(['full_name' => 'Nabin Lal Shrestha', 'gender' => 'male']);
+        PatientIdentifier::create([
+            'patient_id' => $patient->id,
+            'hospital_id' => $bir->id,
+            'identifier_type' => 'hospital_reg_no',
+            'identifier_value' => '82167118',
+            'is_primary' => true,
+        ]);
+
+        Http::fake([
+            'https://labreport.merodoctor.com/user/getreport/117/82167118/2083-N177478' => Http::response(
+                '<html><body><h1>Bir Hospital Pathology Report</h1><p>Patient: Nabin Lal Shrestha | LabNo: 177478 | Hemoglobin: 13.5 g/dL</p></body></html>',
+                200,
+                ['Content-Type' => 'text/html; charset=UTF-8']
+            ),
+        ]);
+
+        $fetcher = app(LabReportFetcherService::class);
+        $url = $fetcher->buildUrl($bir, '82167118', '177478', '2083');
+        $this->assertSame('https://labreport.merodoctor.com/user/getreport/117/82167118/2083-N177478', $url);
+
+        $doc = $fetcher->fetchAndCreateDocument($bir, '82167118', '177478', '2083', userId: $admin->id);
+
+        $this->assertSame($patient->id, $doc->patient_id);
+        $this->assertSame('2083-N177478', $doc->report_number);
+        $this->assertSame('text/html', $doc->originalFile?->mime_type);
+        $this->assertStringContainsString('Hemoglobin: 13.5 g/dL', (string) $doc->latestOcrResult?->raw_text);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'document.fetched_from_portal', 'auditable_id' => $doc->id]);
     }
 }

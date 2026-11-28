@@ -8,8 +8,10 @@ use App\Models\DocumentCategory;
 use App\Models\Encounter;
 use App\Models\Hospital;
 use App\Models\Patient;
+use App\Models\PatientIdentifier;
 use App\Services\AuditService;
 use App\Services\Document\ImageProcessingService;
+use App\Services\Lab\LabReportFetcherService;
 use App\Services\Nepal\BikramSambatService;
 use BackedEnum;
 use Filament\Notifications\Notification;
@@ -68,6 +70,12 @@ class DocumentCapture extends Page
 
     public string $patientSearch = '';
 
+    public string $hos_no = '';
+
+    public string $lab_no = '';
+
+    public string $bs_year = '';
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -78,8 +86,12 @@ class DocumentCapture extends Page
     public function mount(): void
     {
         $this->document_date = now()->format('Y-m-d');
+        $this->bs_year = substr((string) BikramSambatService::adToBs(now()), 0, 4);
         if (request()->filled('patient_id')) {
             $this->patient_id = (int) request('patient_id');
+        }
+        if (request()->filled('hospital_id')) {
+            $this->hospital_id = (int) request('hospital_id');
         }
         if (request()->filled('encounter_id')) {
             $this->encounter_id = (int) request('encounter_id');
@@ -87,7 +99,107 @@ class DocumentCapture extends Page
             if ($enc) {
                 $this->patient_id = $enc->patient_id;
                 $this->hospital_id = $enc->hospital_id;
+                if ($enc->hospital_registration_no) {
+                    $this->hos_no = $enc->hospital_registration_no;
+                }
             }
+        }
+        if ($this->hos_no === '' && $this->patient_id) {
+            $this->prefillHosNo();
+        }
+    }
+
+    public function updatedPatientId(): void
+    {
+        $this->prefillHosNo();
+    }
+
+    public function updatedHospitalId(): void
+    {
+        $this->prefillHosNo();
+    }
+
+    private function prefillHosNo(): void
+    {
+        if (! $this->patient_id) {
+            return;
+        }
+
+        $ident = PatientIdentifier::query()
+            ->where('patient_id', $this->patient_id)
+            ->when($this->hospital_id, fn ($q) => $q->where('hospital_id', $this->hospital_id))
+            ->value('identifier_value');
+
+        if ($ident) {
+            $this->hos_no = $ident;
+            return;
+        }
+
+        $encReg = Encounter::query()
+            ->where('patient_id', $this->patient_id)
+            ->when($this->hospital_id, fn ($q) => $q->where('hospital_id', $this->hospital_id))
+            ->whereNotNull('hospital_registration_no')
+            ->latest('visit_date')
+            ->value('hospital_registration_no');
+
+        if ($encReg) {
+            $this->hos_no = $encReg;
+        }
+    }
+
+    #[Computed]
+    public function labReportPreviewUrl(): ?string
+    {
+        if (! $this->hospital_id || trim($this->hos_no) === '' || trim($this->lab_no) === '') {
+            return null;
+        }
+
+        $hospital = Hospital::find($this->hospital_id);
+        if (! $hospital) {
+            return null;
+        }
+
+        return app(LabReportFetcherService::class)->buildUrl($hospital, $this->hos_no, $this->lab_no, $this->bs_year);
+    }
+
+    public function fetchLabReport(LabReportFetcherService $fetcher): void
+    {
+        if (! $this->hospital_id) {
+            Notification::make()->title('Please select a Hospital (e.g., Bir Hospital)')->warning()->send();
+
+            return;
+        }
+        if (trim($this->hos_no) === '' || trim($this->lab_no) === '') {
+            Notification::make()->title('Hospital No (Hos. No.) and Lab No are required')->warning()->send();
+
+            return;
+        }
+
+        $hospital = Hospital::findOrFail($this->hospital_id);
+
+        try {
+            $document = $fetcher->fetchAndCreateDocument(
+                hospital: $hospital,
+                hosNo: $this->hos_no,
+                labNo: $this->lab_no,
+                bsYear: $this->bs_year,
+                patientId: $this->patient_id,
+                encounterId: $this->encounter_id,
+                userId: auth()->id(),
+            );
+
+            Notification::make()
+                ->title("Lab report #{$this->bs_year}-N" . ltrim($this->lab_no, 'Nn') . ' fetched & archived')
+                ->success()
+                ->send();
+
+            $this->redirect(route('filament.admin.pages.document-viewer', ['document' => $document->id]));
+        } catch (\Throwable $e) {
+            Notification::make()
+                ->title('Could not fetch lab report')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
         }
     }
 

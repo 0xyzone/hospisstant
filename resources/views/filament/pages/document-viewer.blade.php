@@ -42,7 +42,7 @@
                             style="margin: 0 auto; border-radius: 0.25rem; transition: transform 0.15s;"
                         />
                     @elseif ($activeFile)
-                        <iframe src="{{ $activeFile->signedViewUrl() }}" style="height: 600px; width: 100%; border: none; border-radius: 0.25rem;"></iframe>
+                        <iframe src="{{ $activeFile->signedViewUrl() }}" @if ($activeFile->mime_type === 'text/html') sandbox="allow-same-origin" @endif style="height: 600px; width: 100%; border: none; border-radius: 0.25rem; background: #fff;"></iframe>
                     @else
                         <p style="padding: 5rem 0; font-size: 0.875rem; color: #71717a;">No file available for preview.</p>
                     @endif
