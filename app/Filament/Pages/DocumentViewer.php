@@ -11,14 +11,17 @@ use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
+use UnitEnum;
 
 class DocumentViewer extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentMagnifyingGlass;
 
+    protected static string|UnitEnum|null $navigationGroup = 'Document Workflow';
+
     protected static ?string $navigationLabel = 'Document Viewer';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.document-viewer';
 

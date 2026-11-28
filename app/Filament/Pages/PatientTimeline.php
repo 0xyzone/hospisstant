@@ -12,14 +12,17 @@ use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
+use UnitEnum;
 
 class PatientTimeline extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClock;
 
+    protected static string|UnitEnum|null $navigationGroup = 'Patient Care';
+
     protected static ?string $navigationLabel = 'Patient Timeline';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.patient-timeline';
 

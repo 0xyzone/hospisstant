@@ -9,6 +9,7 @@ use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use UnitEnum;
 
 class AuditLogResource extends Resource
 {
@@ -16,9 +17,11 @@ class AuditLogResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShieldCheck;
 
+    protected static string|UnitEnum|null $navigationGroup = 'Administration';
+
     protected static ?string $navigationLabel = 'Audit Logs';
 
-    protected static ?int $navigationSort = 95;
+    protected static ?int $navigationSort = 3;
 
     public static function canCreate(): bool
     {

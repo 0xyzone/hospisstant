@@ -19,14 +19,29 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
+use UnitEnum;
 
 class OcrVerification extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCheckBadge;
 
+    protected static string|UnitEnum|null $navigationGroup = 'Document Workflow';
+
     protected static ?string $navigationLabel = 'OCR Verification';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 2;
+
+    public static function getNavigationBadge(): ?string
+    {
+        $count = Document::query()->whereIn('processing_status', ['awaiting_verification', 'pending', 'failed'])->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'warning';
+    }
 
     protected string $view = 'filament.pages.ocr-verification';
 

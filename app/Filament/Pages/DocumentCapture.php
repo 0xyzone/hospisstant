@@ -18,6 +18,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\WithFileUploads;
+use UnitEnum;
 
 class DocumentCapture extends Page
 {
@@ -25,9 +26,11 @@ class DocumentCapture extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCamera;
 
+    protected static string|UnitEnum|null $navigationGroup = 'Document Workflow';
+
     protected static ?string $navigationLabel = 'Capture & Upload';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.pages.document-capture';
 
