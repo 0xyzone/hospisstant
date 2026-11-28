@@ -6,6 +6,9 @@
             cameraActive: false,
             cameraError: null,
             previewDataUrl: null,
+            ocrRunning: false,
+            ocrStatusText: '',
+            serverOcr: @js($serverOcrConfigured),
             rotate: @entangle('rotate'),
             brightness: @entangle('brightness'),
             contrast: @entangle('contrast'),
@@ -124,7 +127,7 @@
                 this.previewDataUrl = null;
             },
 
-            confirmCapturedPage() {
+            async confirmCapturedPage() {
                 if (!this.previewDataUrl) return;
                 const crop = this.cropEnabled ? {
                     x: this.cropX,
@@ -134,7 +137,28 @@
                     unit: 'percent'
                 } : null;
 
-                $wire.addCapturedPage(
+                let clientOcrText = null;
+                if (!this.serverOcr) {
+                    this.ocrRunning = true;
+                    this.ocrStatusText = 'Running automatic OCR on captured document...';
+                    try {
+                        if (!window.Tesseract) {
+                            await new Promise((resolve, reject) => {
+                                const s = document.createElement('script');
+                                s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+                                s.onload = resolve;
+                                s.onerror = reject;
+                                document.head.appendChild(s);
+                            });
+                        }
+                        const res = await window.Tesseract.recognize(this.previewDataUrl, 'eng');
+                        clientOcrText = res?.data?.text || null;
+                    } catch (_) {}
+                    this.ocrRunning = false;
+                    this.ocrStatusText = '';
+                }
+
+                await $wire.addCapturedPage(
                     this.previewDataUrl,
                     'scan_' + Date.now() + '.jpg',
                     parseInt(this.rotate),
@@ -143,7 +167,8 @@
                     parseInt(this.sharpen),
                     Boolean(this.grayscale),
                     Boolean(this.enhanceBill),
-                    crop
+                    crop,
+                    clientOcrText
                 );
                 this.previewDataUrl = null;
             },
@@ -248,8 +273,8 @@
                     <div style="margin-bottom: 0.75rem; border-radius: 0.5rem; background: rgba(127,29,29,0.6); padding: 0.75rem; font-size: 0.875rem; color: #fecaca;" x-text="cameraError"></div>
                 </template>
 
-                <div class="hosp-camera-viewport">
-                    <video x-ref="video" autoplay playsinline x-show="cameraActive && !previewDataUrl" style="max-height: 480px; width: 100%; object-fit: contain;"></video>
+                <div class="hosp-camera-viewport" style="min-height: 300px; height: 340px;">
+                    <video x-ref="video" autoplay playsinline muted x-show="cameraActive && !previewDataUrl" style="height: 100%; width: 100%; object-fit: cover;"></video>
                     <canvas x-ref="canvas" style="display: none;"></canvas>
 
                     <div x-show="cameraActive && !previewDataUrl" class="hosp-camera-guide"></div>
@@ -283,10 +308,11 @@
                     <button type="button" x-show="previewDataUrl" @click="retake()" class="hosp-btn hosp-btn-secondary">
                         Retake
                     </button>
-                    <button type="button" x-show="previewDataUrl" @click="confirmCapturedPage()" class="hosp-btn hosp-btn-primary">
-                        Add Page to Queue
+                    <button type="button" x-show="previewDataUrl" @click="confirmCapturedPage()" :disabled="ocrRunning" class="hosp-btn hosp-btn-primary">
+                        <span x-text="ocrRunning ? 'Running OCR...' : 'Add Page to Queue'"></span>
                     </button>
                 </div>
+                <div x-show="ocrStatusText !== ''" style="margin-top: 0.5rem; text-align: center; font-size: 0.75rem; color: #34d399;" x-text="ocrStatusText"></div>
             </div>
 
             {{-- Enhancement & Crop Controls --}}

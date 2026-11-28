@@ -11,6 +11,7 @@ use App\Services\AI\DocumentIntelligenceService;
 use App\Services\Document\DocumentRelationshipService;
 use App\Services\Document\ImageProcessingService;
 use App\Services\OCR\OcrManager;
+use App\Services\OCR\OcrResultData;
 use App\Services\PatientMatchingService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -31,6 +32,7 @@ class ProcessDocumentJob implements ShouldQueue
         public int $documentId,
         public array $imageOptions = [],
         public ?string $preferredOcrProvider = null,
+        public ?string $clientOcrText = null,
     ) {}
 
     public function handle(
@@ -72,6 +74,17 @@ class ProcessDocumentJob implements ShouldQueue
 
             $absolutePath = Storage::disk($ocrTargetFile->disk)->path($ocrTargetFile->file_path);
             $ocrData = $provider->recognize($absolutePath);
+
+            if ($ocrData->provider === 'manual' && filled($this->clientOcrText)) {
+                $ocrData = new OcrResultData(
+                    provider: 'tesseract_js',
+                    rawText: trim((string) $this->clientOcrText),
+                    confidence: 78.0,
+                    languageDetected: 'en',
+                    rawPayload: null,
+                    status: 'completed',
+                );
+            }
 
             $ocrResult = DocumentOcrResult::create([
                 'document_id' => $document->id,

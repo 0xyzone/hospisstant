@@ -9,10 +9,12 @@ use App\Models\Encounter;
 use App\Models\Hospital;
 use App\Models\Patient;
 use App\Models\PatientIdentifier;
+use App\Models\SystemSetting;
 use App\Services\AuditService;
 use App\Services\Document\ImageProcessingService;
 use App\Services\Lab\LabReportFetcherService;
 use App\Services\Nepal\BikramSambatService;
+use App\Services\OCR\OcrManager;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -76,6 +78,8 @@ class DocumentCapture extends Page
 
     public string $bs_year = '';
 
+    public bool $serverOcrConfigured = false;
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -83,8 +87,9 @@ class DocumentCapture extends Page
         return $user !== null && ($user->can('documents.upload') || $user->can('documents.capture'));
     }
 
-    public function mount(): void
+    public function mount(OcrManager $ocrManager): void
     {
+        $this->serverOcrConfigured = $ocrManager->resolve()->getName() !== 'manual';
         $this->document_date = now()->format('Y-m-d');
         $this->bs_year = substr((string) BikramSambatService::adToBs(now()), 0, 4);
         if (request()->filled('patient_id')) {
@@ -257,7 +262,8 @@ class DocumentCapture extends Page
         int $sharpen = 10,
         bool $grayscale = false,
         bool $enhanceBill = true,
-        ?array $crop = null
+        ?array $crop = null,
+        ?string $clientOcrText = null,
     ): void {
         $this->capturedPages[] = [
             'dataUrl' => $dataUrl,
@@ -269,6 +275,7 @@ class DocumentCapture extends Page
             'grayscale' => $grayscale,
             'enhance_bill' => $enhanceBill,
             'crop' => $crop,
+            'client_ocr_text' => $clientOcrText,
         ];
     }
 
@@ -291,6 +298,7 @@ class DocumentCapture extends Page
 
         $createdDocuments = [];
         $userId = auth()->id();
+        $runSync = (bool) SystemSetting::getValue('ocr.run_sync', true);
 
         foreach ($this->capturedPages as $idx => $page) {
             $doc = Document::create([
@@ -311,7 +319,7 @@ class DocumentCapture extends Page
             $imageService->storeOriginalFromBase64($doc, $page['dataUrl'], $page['filename'], $userId);
             AuditService::log('document.captured', $doc, null, ['source' => 'camera']);
 
-            ProcessDocumentJob::dispatch($doc->id, [
+            $imageOptions = [
                 'rotate' => $page['rotate'],
                 'brightness' => $page['brightness'],
                 'contrast' => $page['contrast'],
@@ -319,7 +327,13 @@ class DocumentCapture extends Page
                 'grayscale' => $page['grayscale'],
                 'enhance_bill' => $page['enhance_bill'],
                 'crop' => $page['crop'],
-            ]);
+            ];
+
+            if ($runSync) {
+                ProcessDocumentJob::dispatchSync($doc->id, $imageOptions, null, $page['client_ocr_text'] ?? null);
+            } else {
+                ProcessDocumentJob::dispatch($doc->id, $imageOptions, null, $page['client_ocr_text'] ?? null);
+            }
 
             $createdDocuments[] = $doc;
         }
@@ -346,14 +360,20 @@ class DocumentCapture extends Page
             $imageService->storeOriginal($doc, $file, $userId);
             AuditService::log('document.uploaded', $doc, null, ['filename' => $file->getClientOriginalName()]);
 
-            ProcessDocumentJob::dispatch($doc->id, [
+            $imageOptions = [
                 'rotate' => $this->rotate,
                 'brightness' => $this->brightness,
                 'contrast' => $this->contrast,
                 'sharpen' => $this->sharpen,
                 'grayscale' => $this->grayscale,
                 'enhance_bill' => $this->enhance_bill,
-            ]);
+            ];
+
+            if ($runSync) {
+                ProcessDocumentJob::dispatchSync($doc->id, $imageOptions);
+            } else {
+                ProcessDocumentJob::dispatch($doc->id, $imageOptions);
+            }
 
             $createdDocuments[] = $doc;
         }
