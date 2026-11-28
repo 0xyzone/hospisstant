@@ -15,6 +15,7 @@ use App\Services\AI\DocumentIntelligenceService;
 use App\Services\Document\DocumentRelationshipService;
 use App\Services\Document\ImageProcessingService;
 use App\Services\Lab\LabReportFetcherService;
+use App\Services\Lab\LabStickerParser;
 use App\Services\Nepal\BikramSambatService;
 use App\Services\PatientMatchingService;
 use Database\Seeders\HospitalAndCategorySeeder;
@@ -305,5 +306,15 @@ TEXT;
         $this->get(route('documents.print-pdf', ['document' => $doc->id]))
             ->assertOk()
             ->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    public function test_lab_sticker_parser_extracts_hos_no_lab_no_and_bs_year(): void
+    {
+        $stickerText = "82167118 - NABIN LAL SHRESTH 58 Y/M IPD\nLabNo 177478\nBill Sticker 2083/08/11>>20:23:39";
+        $parsed = LabStickerParser::parse($stickerText, '177478');
+
+        $this->assertSame('82167118', $parsed['hos_no']);
+        $this->assertSame('177478', $parsed['lab_no']);
+        $this->assertSame('2083', $parsed['bs_year']);
     }
 }

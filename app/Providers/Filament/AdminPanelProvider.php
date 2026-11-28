@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Widgets\LabStickerScannerWidget;
 use App\Filament\Widgets\QuickActionsWidget;
 use App\Filament\Widgets\RecentDocumentsWidget;
 use App\Filament\Widgets\StatsOverviewWidget;
@@ -49,6 +50,7 @@ class AdminPanelProvider extends PanelProvider
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([
                 AccountWidget::class,
+                LabStickerScannerWidget::class,
                 StatsOverviewWidget::class,
                 QuickActionsWidget::class,
                 RecentDocumentsWidget::class,
