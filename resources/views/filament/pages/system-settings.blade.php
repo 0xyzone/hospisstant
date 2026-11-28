@@ -5,7 +5,7 @@
                 <label class="hosp-label">Active OCR Provider</label>
                 <select wire:model="ocr_provider" class="hosp-select">
                     <option value="auto">Auto (Google Vision → Azure → Gemini AI → Tesseract → Manual)</option>
-                    <option value="gemini_ai">Gemini 2.5 Flash (Free AI Studio Multimodal OCR)</option>
+                    <option value="gemini_ai">Gemini 3.8 Flash (Free AI Studio Multimodal OCR)</option>
                     <option value="google_vision">Google Cloud Vision</option>
                     <option value="azure_di">Azure Document Intelligence</option>
                     <option value="tesseract">Local Tesseract OCR (eng+nep)</option>
