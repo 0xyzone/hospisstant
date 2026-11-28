@@ -211,7 +211,7 @@
                 </div>
             @endif
 
-            <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+            <div class="hosp-grid-4" style="gap: 0.5rem;">
                 <div>
                     <label class="hosp-label">Hospital</label>
                     <select wire:model.live="hospitalId" class="hosp-select" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;">
@@ -220,15 +220,17 @@
                         @endforeach
                     </select>
                 </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
-                    <div>
-                        <label class="hosp-label">Hos. No. (Username)</label>
-                        <input type="text" wire:model.live.debounce.300ms="hosNo" placeholder="82167118" class="hosp-input" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;" />
-                    </div>
-                    <div>
-                        <label class="hosp-label">Lab No.</label>
-                        <input type="text" wire:model.live.debounce.300ms="labNo" placeholder="177478" class="hosp-input" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;" />
-                    </div>
+                <div>
+                    <label class="hosp-label">Hos. No. (Username)</label>
+                    <input type="text" wire:model.live.debounce.300ms="hosNo" placeholder="82167118" class="hosp-input" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;" />
+                </div>
+                <div>
+                    <label class="hosp-label">Lab No.</label>
+                    <input type="text" wire:model.live.debounce.300ms="labNo" placeholder="177478" class="hosp-input" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;" />
+                </div>
+                <div>
+                    <label class="hosp-label">BS Year</label>
+                    <input type="text" wire:model.live.debounce.300ms="bsYear" placeholder="2083" class="hosp-input" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;" />
                 </div>
             </div>
 

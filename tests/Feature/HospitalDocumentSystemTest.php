@@ -384,8 +384,8 @@ TEXT;
         $this->assertSame('177478', $parsed['lab_no']);
         $this->assertSame('2083', $parsed['bs_year']);
 
-        // Thermal printer artifact with colon/space in Hos. No.
-        $fadedText = "8:2167118 - NABIN LAL SHRESTH\n58 Y/M\nIPD\nLabNo 177770\nB ll Sticker 2083/08/12>>21:33:32";
+        // Thermal printer artifact with colon/space in Hos. No. and misread 2093 year
+        $fadedText = "8:2167118 - NABIN LAL SHRESTH\n58 Y/M\nIPD\nLabNo 177770\nB ll Sticker 2093/08/12>>21:33:32";
         $parsedFaded = LabStickerParser::parse($fadedText, '177770');
 
         $this->assertSame('82167118', $parsedFaded['hos_no']);

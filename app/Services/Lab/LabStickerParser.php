@@ -24,9 +24,13 @@ final class LabStickerParser
         $hosNo = self::extractHosNo($text, $labNo);
         $patientName = self::extractPatientName($text);
 
-        $bsYear = substr((string) BikramSambatService::adToBs(now()), 0, 4);
+        $currentBsYear = (int) substr((string) BikramSambatService::adToBs(now()), 0, 4);
+        $bsYear = (string) $currentBsYear;
         if (preg_match('/\b(20[789]\d)[\/\-]\d{1,2}[\/\-]\d{1,2}/', $text, $m)) {
-            $bsYear = $m[1];
+            $parsedYear = (int) $m[1];
+            if ($parsedYear >= 2070 && $parsedYear <= $currentBsYear + 1) {
+                $bsYear = (string) $parsedYear;
+            }
         }
 
         return [

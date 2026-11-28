@@ -14,9 +14,9 @@ use Livewire\Attributes\Computed;
 
 class LabStickerScannerWidget extends Widget
 {
-    protected static ?int $sort = 0;
+    protected static ?int $sort = 1;
 
-    protected int|string|array $columnSpan = 1;
+    protected int|string|array $columnSpan = 'full';
 
     protected string $view = 'filament.widgets.lab-sticker-scanner-widget';
 
