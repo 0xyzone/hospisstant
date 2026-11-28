@@ -380,6 +380,7 @@ TEXT;
         $parsed = LabStickerParser::parse($stickerText, '177478');
 
         $this->assertSame('82167118', $parsed['hos_no']);
+        $this->assertSame('NABIN LAL SHRESTH', $parsed['patient_name']);
         $this->assertSame('177478', $parsed['lab_no']);
         $this->assertSame('2083', $parsed['bs_year']);
 

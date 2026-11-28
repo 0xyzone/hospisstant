@@ -24,6 +24,8 @@ class LabStickerScannerWidget extends Widget
 
     public string $hosNo = '';
 
+    public string $patientName = '';
+
     public string $labNo = '';
 
     public string $bsYear = '';
@@ -99,6 +101,9 @@ class LabStickerScannerWidget extends Widget
 
             if ($parsed['hos_no']) {
                 $this->hosNo = $parsed['hos_no'];
+            }
+            if (! empty($parsed['patient_name'])) {
+                $this->patientName = $parsed['patient_name'];
             }
             if ($parsed['lab_no']) {
                 $this->labNo = $parsed['lab_no'];

@@ -88,8 +88,10 @@
                         ? ('Barcode ' + barcodeValue + ' locked! Extracting Hos. No. via OCR...')
                         : 'Capturing sticker & running OCR...';
 
-                    canvas.width = video.videoWidth;
-                    canvas.height = video.videoHeight;
+                    const maxW = 900;
+                    const scale = Math.min(1, maxW / video.videoWidth);
+                    canvas.width = Math.round(video.videoWidth * scale);
+                    canvas.height = Math.round(video.videoHeight * scale);
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
@@ -105,7 +107,7 @@
                         ctx.putImageData(imgData, 0, 0);
                     } catch (_) {}
 
-                    const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
                     if (this.serverOcr) {
                         await $wire.processStickerServerOcr(dataUrl, barcodeValue);
@@ -202,6 +204,12 @@
             </div>
 
             <div x-show="!scanning && statusText !== ''" style="font-size: 0.75rem; color: #059669;" x-text="statusText"></div>
+
+            @if ($patientName !== '')
+                <div style="font-size: 0.75rem; font-weight: 600; color: #0284c7;">
+                    Patient: {{ $patientName }}
+                </div>
+            @endif
 
             <div style="display: flex; flex-direction: column; gap: 0.5rem;">
                 <div>

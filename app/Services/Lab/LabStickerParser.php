@@ -22,6 +22,7 @@ final class LabStickerParser
         }
 
         $hosNo = self::extractHosNo($text, $labNo);
+        $patientName = self::extractPatientName($text);
 
         $bsYear = substr((string) BikramSambatService::adToBs(now()), 0, 4);
         if (preg_match('/\b(20[789]\d)[\/\-]\d{1,2}[\/\-]\d{1,2}/', $text, $m)) {
@@ -30,9 +31,19 @@ final class LabStickerParser
 
         return [
             'hos_no' => $hosNo,
+            'patient_name' => $patientName,
             'lab_no' => $labNo,
             'bs_year' => $bsYear,
         ];
+    }
+
+    private static function extractPatientName(string $text): ?string
+    {
+        if (preg_match('/[0-9][0-9\s:.\-]{5,13}[0-9]\s*[-–—]?\s*([A-Z][A-Z \.]{3,45})/i', $text, $m)) {
+            return trim((string) preg_replace('/\s+\d{1,3}\s*Y.*$/i', '', $m[1]));
+        }
+
+        return null;
     }
 
     private static function extractHosNo(string $text, ?string $labNo): ?string
