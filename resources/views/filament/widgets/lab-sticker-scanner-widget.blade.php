@@ -62,7 +62,20 @@
                     canvas.height = video.videoHeight;
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                    const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+
+                    // Boost contrast & grayscale for thermal sticker legibility
+                    try {
+                        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                        const d = imgData.data;
+                        for (let i = 0; i < d.length; i += 4) {
+                            const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                            const boosted = Math.max(0, Math.min(255, (gray - 128) * 1.55 + 128));
+                            d[i] = d[i + 1] = d[i + 2] = boosted;
+                        }
+                        ctx.putImageData(imgData, 0, 0);
+                    } catch (_) {}
+
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
 
                     this.stopScanner();
 
@@ -188,6 +201,10 @@
                     <a href="{{ $resolvedReportUrl }}" target="_blank" rel="noopener" style="color: #0284c7; text-decoration: underline;">
                         {{ $resolvedReportUrl }}
                     </a>
+                </div>
+            @elseif ($lastOcrSnippet !== '' && $hosNo === '')
+                <div style="font-size: 0.7rem; color: #71717a;">
+                    OCR read: {{ $lastOcrSnippet }}
                 </div>
             @endif
         </div>

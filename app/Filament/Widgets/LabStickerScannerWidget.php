@@ -30,6 +30,8 @@ class LabStickerScannerWidget extends Widget
 
     public string $resolvedReportUrl = '';
 
+    public string $lastOcrSnippet = '';
+
     public bool $serverOcrConfigured = false;
 
     public function mount(OcrManager $ocrManager): void
@@ -79,6 +81,7 @@ class LabStickerScannerWidget extends Widget
         try {
             $provider = $ocrManager->resolve();
             $ocr = $provider->recognize($tmpPath);
+            $this->lastOcrSnippet = \Illuminate\Support\Str::limit(trim((string) $ocr->rawText), 120);
             $parsed = LabStickerParser::parse($ocr->rawText, $barcodeValue);
 
             if ($parsed['hos_no']) {
@@ -99,6 +102,7 @@ class LabStickerScannerWidget extends Widget
 
     public function applyClientOcrText(string $ocrText, ?string $barcodeValue = null): void
     {
+        $this->lastOcrSnippet = \Illuminate\Support\Str::limit(trim($ocrText), 120);
         $parsed = LabStickerParser::parse($ocrText, $barcodeValue);
 
         if ($parsed['hos_no']) {
