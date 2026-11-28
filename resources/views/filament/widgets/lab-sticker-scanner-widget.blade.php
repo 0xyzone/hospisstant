@@ -15,7 +15,12 @@
                     this.statusText = 'Starting camera...';
                     try {
                         this.stream = await navigator.mediaDevices.getUserMedia({
-                            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                            video: {
+                                facingMode: { ideal: 'environment' },
+                                width: { ideal: 1920 },
+                                height: { ideal: 1080 },
+                                focusMode: { ideal: 'continuous' }
+                            },
                             audio: false
                         });
                         this.$refs.video.srcObject = this.stream;
@@ -125,10 +130,10 @@
             x-on:livewire:navigating.window="stopScanner()"
             style="display: flex; flex-direction: column; gap: 0.75rem;"
         >
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
-                <div>
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                <div style="min-width: 0;">
                     <h3 style="font-size: 0.9375rem; font-weight: 700;">Lab Sticker Scanner</h3>
-                    <p style="font-size: 0.75rem; color: #71717a;">Scan barcode + OCR sticker to open official report</p>
+                    <p style="font-size: 0.75rem; color: #71717a;">Scan barcode + OCR sticker for official report</p>
                 </div>
                 <button
                     type="button"
@@ -144,7 +149,7 @@
                     @click="stopScanner()"
                     class="hosp-btn hosp-btn-secondary hosp-btn-sm"
                 >
-                    Close Camera
+                    Close
                 </button>
             </div>
 
@@ -153,46 +158,48 @@
             </template>
 
             <div x-show="scanning" class="hosp-scanner-box" style="padding: 0.5rem;">
-                <div class="hosp-camera-viewport" style="min-height: 200px;">
-                    <video x-ref="video" autoplay playsinline style="max-height: 240px; width: 100%; object-fit: contain;"></video>
+                <div class="hosp-camera-viewport" style="min-height: 0; height: 260px; width: 100%;">
+                    <video x-ref="video" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
                     <canvas x-ref="canvas" style="display: none;"></canvas>
-                    <div class="hosp-camera-guide" style="inset: 15% 10%;"></div>
+                    <div class="hosp-camera-guide" style="inset: 18% 8%;"></div>
                 </div>
-                <div style="margin-top: 0.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
-                    <span style="font-size: 0.75rem; color: #34d399;" x-text="statusText"></span>
+                <div style="margin-top: 0.5rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                    <span style="font-size: 0.75rem; color: #34d399; flex: 1; min-width: 150px;" x-text="statusText"></span>
                     <button type="button" @click="captureAndExtract(null)" class="hosp-btn hosp-btn-success hosp-btn-sm">
-                        Capture &amp; OCR Now
+                        Capture &amp; OCR
                     </button>
                 </div>
             </div>
 
             <div x-show="!scanning && statusText !== ''" style="font-size: 0.75rem; color: #059669;" x-text="statusText"></div>
 
-            <div class="hosp-grid-3" style="gap: 0.5rem;">
+            <div style="display: flex; flex-direction: column; gap: 0.5rem;">
                 <div>
                     <label class="hosp-label">Hospital</label>
-                    <select wire:model.live="hospitalId" class="hosp-select" style="padding: 0.375rem 0.5rem; font-size: 0.75rem;">
+                    <select wire:model.live="hospitalId" class="hosp-select" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;">
                         @foreach ($this->portalHospitals as $h)
                             <option value="{{ $h->id }}">{{ $h->short_name ?: $h->name }}</option>
                         @endforeach
                     </select>
                 </div>
-                <div>
-                    <label class="hosp-label">Hos. No. (Username)</label>
-                    <input type="text" wire:model.live.debounce.300ms="hosNo" placeholder="82167118" class="hosp-input" style="padding: 0.375rem 0.5rem; font-size: 0.75rem;" />
-                </div>
-                <div>
-                    <label class="hosp-label">Lab No.</label>
-                    <input type="text" wire:model.live.debounce.300ms="labNo" placeholder="177478" class="hosp-input" style="padding: 0.375rem 0.5rem; font-size: 0.75rem;" />
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+                    <div>
+                        <label class="hosp-label">Hos. No. (Username)</label>
+                        <input type="text" wire:model.live.debounce.300ms="hosNo" placeholder="82167118" class="hosp-input" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;" />
+                    </div>
+                    <div>
+                        <label class="hosp-label">Lab No.</label>
+                        <input type="text" wire:model.live.debounce.300ms="labNo" placeholder="177478" class="hosp-input" style="padding: 0.425rem 0.625rem; font-size: 0.8125rem;" />
+                    </div>
                 </div>
             </div>
 
-            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;">
-                <button type="button" wire:click="tryResolveAndRedirect" class="hosp-btn hosp-btn-primary hosp-btn-sm">
-                    Open Official Report
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+                <button type="button" wire:click="tryResolveAndRedirect" class="hosp-btn hosp-btn-primary hosp-btn-sm" style="width: 100%;">
+                    Open Report
                 </button>
-                <button type="button" wire:click="archiveAndView" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
-                    Archive in Hospisstant
+                <button type="button" wire:click="archiveAndView" class="hosp-btn hosp-btn-secondary hosp-btn-sm" style="width: 100%;">
+                    Archive Copy
                 </button>
             </div>
 

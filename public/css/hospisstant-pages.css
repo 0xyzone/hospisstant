@@ -119,6 +119,8 @@
     padding: 0.5rem 1rem;
     font-size: 0.875rem;
     font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     border: 1px solid transparent;
     text-decoration: none;
