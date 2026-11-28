@@ -80,6 +80,12 @@ class DocumentCapture extends Page
 
     public bool $serverOcrConfigured = false;
 
+    public string $captureAlertType = '';
+
+    public string $captureAlertMessage = '';
+
+    public ?int $lastProcessedDocumentId = null;
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -253,7 +259,14 @@ class DocumentCapture extends Page
             ->get();
     }
 
-    public function addCapturedPage(
+    public function dismissCaptureAlert(): void
+    {
+        $this->captureAlertType = '';
+        $this->captureAlertMessage = '';
+        $this->lastProcessedDocumentId = null;
+    }
+
+    public function captureAndProcessNow(
         string $dataUrl,
         string $filename,
         int $rotate = 0,
@@ -264,10 +277,34 @@ class DocumentCapture extends Page
         bool $enhanceBill = true,
         ?array $crop = null,
         ?string $clientOcrText = null,
+        ImageProcessingService $imageService = null,
     ): void {
-        $this->capturedPages[] = [
-            'dataUrl' => $dataUrl,
-            'filename' => $filename,
+        $imageService ??= app(ImageProcessingService::class);
+        $userId = auth()->id();
+
+        $this->captureAlertType = '';
+        $this->captureAlertMessage = '';
+        $this->lastProcessedDocumentId = null;
+
+        $doc = Document::create([
+            'patient_id' => $this->patient_id,
+            'hospital_id' => $this->hospital_id,
+            'encounter_id' => $this->encounter_id,
+            'document_category_id' => $this->document_category_id,
+            'title' => $this->documentTitle !== '' ? $this->documentTitle : 'Captured Document ' . now()->format('Y-m-d H:i'),
+            'document_date' => $this->document_date,
+            'document_date_bs' => $this->document_date ? BikramSambatService::adToBs($this->document_date) : null,
+            'source_type' => 'camera',
+            'processing_status' => 'pending',
+            'verification_status' => 'unverified',
+            'notes' => $this->notes !== '' ? $this->notes : null,
+            'uploaded_by' => $userId,
+        ]);
+
+        $imageService->storeOriginalFromBase64($doc, $dataUrl, $filename, $userId);
+        AuditService::log('document.captured', $doc, null, ['source' => 'camera']);
+
+        $imageOptions = [
             'rotate' => $rotate,
             'brightness' => $brightness,
             'contrast' => $contrast,
@@ -275,68 +312,65 @@ class DocumentCapture extends Page
             'grayscale' => $grayscale,
             'enhance_bill' => $enhanceBill,
             'crop' => $crop,
-            'client_ocr_text' => $clientOcrText,
         ];
+
+        try {
+            ProcessDocumentJob::dispatchSync($doc->id, $imageOptions, null, $clientOcrText);
+        } catch (\Throwable $e) {
+            $this->captureAlertType = 'error';
+            $this->captureAlertMessage = 'OCR processing error: ' . $e->getMessage();
+            $this->lastProcessedDocumentId = $doc->id;
+
+            return;
+        }
+
+        $doc = $doc->fresh(['latestOcrResult', 'extraction']);
+        $ocr = $doc?->latestOcrResult;
+        $extracted = $doc?->extraction?->extracted_data ?? [];
+
+        if (! $ocr || $ocr->status === 'failed' || trim((string) $ocr->raw_text) === '') {
+            $this->captureAlertType = 'error';
+            $this->captureAlertMessage = $ocr?->error_message
+                ?: 'Something went wrong extracting text from the captured image. Please retake in clearer lighting or verify manually.';
+            $this->lastProcessedDocumentId = $doc?->id;
+
+            return;
+        }
+
+        $filledCount = collect([
+            $extracted['patient']['full_name'] ?? null,
+            $doc->hospital_id,
+            $doc->bill_number ?: ($doc->receipt_number ?: $doc->report_number),
+            $doc->total_amount,
+            $doc->registration_number,
+        ])->filter(fn ($v) => $v !== null && $v !== '')->count();
+
+        if ($filledCount < 2) {
+            $this->captureAlertType = 'warning';
+            $this->captureAlertMessage = 'The image was captured, but key bill/report fields could not be extracted clearly. Please retake closer to the document or fill them manually.';
+            $this->lastProcessedDocumentId = $doc->id;
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Document scanned & fields extracted')
+            ->success()
+            ->send();
+
+        $this->redirect(route('filament.admin.pages.ocr-verification', ['document' => $doc->id]));
     }
 
-    public function removeCapturedPage(int $index): void
+    public function saveUploadedDocuments(ImageProcessingService $imageService): void
     {
-        unset($this->capturedPages[$index]);
-        $this->capturedPages = array_values($this->capturedPages);
-    }
-
-    public function saveDocuments(ImageProcessingService $imageService): void
-    {
-        if (empty($this->capturedPages) && empty($this->uploadedFiles)) {
-            Notification::make()
-                ->title('No document captured or selected')
-                ->warning()
-                ->send();
+        if (empty($this->uploadedFiles)) {
+            Notification::make()->title('No files selected')->warning()->send();
 
             return;
         }
 
         $createdDocuments = [];
         $userId = auth()->id();
-        $runSync = (bool) SystemSetting::getValue('ocr.run_sync', true);
-
-        foreach ($this->capturedPages as $idx => $page) {
-            $doc = Document::create([
-                'patient_id' => $this->patient_id,
-                'hospital_id' => $this->hospital_id,
-                'encounter_id' => $this->encounter_id,
-                'document_category_id' => $this->document_category_id,
-                'title' => $this->documentTitle !== '' ? $this->documentTitle . (count($this->capturedPages) > 1 ? ' (Page ' . ($idx + 1) . ')' : '') : 'Captured Document ' . now()->format('Y-m-d H:i'),
-                'document_date' => $this->document_date,
-                'document_date_bs' => $this->document_date ? BikramSambatService::adToBs($this->document_date) : null,
-                'source_type' => 'camera',
-                'processing_status' => 'pending',
-                'verification_status' => 'unverified',
-                'notes' => $this->notes !== '' ? $this->notes : null,
-                'uploaded_by' => $userId,
-            ]);
-
-            $imageService->storeOriginalFromBase64($doc, $page['dataUrl'], $page['filename'], $userId);
-            AuditService::log('document.captured', $doc, null, ['source' => 'camera']);
-
-            $imageOptions = [
-                'rotate' => $page['rotate'],
-                'brightness' => $page['brightness'],
-                'contrast' => $page['contrast'],
-                'sharpen' => $page['sharpen'],
-                'grayscale' => $page['grayscale'],
-                'enhance_bill' => $page['enhance_bill'],
-                'crop' => $page['crop'],
-            ];
-
-            if ($runSync) {
-                ProcessDocumentJob::dispatchSync($doc->id, $imageOptions, null, $page['client_ocr_text'] ?? null);
-            } else {
-                ProcessDocumentJob::dispatch($doc->id, $imageOptions, null, $page['client_ocr_text'] ?? null);
-            }
-
-            $createdDocuments[] = $doc;
-        }
 
         foreach ($this->uploadedFiles as $file) {
             $mime = $file->getMimeType() ?? '';
@@ -360,36 +394,23 @@ class DocumentCapture extends Page
             $imageService->storeOriginal($doc, $file, $userId);
             AuditService::log('document.uploaded', $doc, null, ['filename' => $file->getClientOriginalName()]);
 
-            $imageOptions = [
+            ProcessDocumentJob::dispatchSync($doc->id, [
                 'rotate' => $this->rotate,
                 'brightness' => $this->brightness,
                 'contrast' => $this->contrast,
                 'sharpen' => $this->sharpen,
                 'grayscale' => $this->grayscale,
                 'enhance_bill' => $this->enhance_bill,
-            ];
-
-            if ($runSync) {
-                ProcessDocumentJob::dispatchSync($doc->id, $imageOptions);
-            } else {
-                ProcessDocumentJob::dispatch($doc->id, $imageOptions);
-            }
+            ]);
 
             $createdDocuments[] = $doc;
         }
 
-        $this->capturedPages = [];
         $this->uploadedFiles = [];
         $this->documentTitle = '';
         $this->notes = '';
 
         $firstDoc = $createdDocuments[0] ?? null;
-
-        Notification::make()
-            ->title(count($createdDocuments) . ' document(s) saved & queued for OCR')
-            ->success()
-            ->send();
-
         if ($firstDoc) {
             $this->redirect(route('filament.admin.pages.ocr-verification', ['document' => $firstDoc->id]));
         }

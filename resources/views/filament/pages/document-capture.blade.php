@@ -194,7 +194,9 @@
                 const ctx = canvas.getContext('2d');
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
                 this.previewDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+                this.stopCamera();
                 this.renderAdjustedPreview();
+                this.processCapturedImmediately();
             },
 
             retake() {
@@ -202,6 +204,9 @@
                 this.adjustedPreviewUrl = null;
                 this.steadyCount = 0;
                 this.prevSample = null;
+                this.ocrStatusText = '';
+                $wire.dismissCaptureAlert();
+                this.startCamera();
             },
 
             renderAdjustedPreview() {
@@ -288,7 +293,7 @@
                 });
             },
 
-            async confirmCapturedPage() {
+            async processCapturedImmediately() {
                 if (!this.previewDataUrl) return;
                 const crop = this.cropEnabled ? {
                     x: this.cropX,
@@ -299,9 +304,12 @@
                 } : null;
 
                 let clientOcrText = null;
+                this.ocrRunning = true;
+                this.ocrStatusText = this.serverOcr
+                    ? 'Running OCR & extracting bill/report fields...'
+                    : 'Enhancing & running OCR on captured document...';
+
                 if (!this.serverOcr) {
-                    this.ocrRunning = true;
-                    this.ocrStatusText = 'Enhancing & running OCR on captured document...';
                     try {
                         if (!window.Tesseract) {
                             await new Promise((resolve, reject) => {
@@ -315,16 +323,10 @@
                         const ocrInput = await this.prepareImageForOcr(this.previewDataUrl, parseInt(this.rotate));
                         const res = await window.Tesseract.recognize(ocrInput, 'eng');
                         clientOcrText = res?.data?.text || null;
-                        this.ocrStatusText = clientOcrText
-                            ? ('OCR extracted ' + clientOcrText.trim().length + ' chars.')
-                            : 'OCR completed (no text detected).';
-                    } catch (err) {
-                        this.ocrStatusText = 'OCR skipped (' + (err?.message || 'worker error') + ').';
-                    }
-                    this.ocrRunning = false;
+                    } catch (_) {}
                 }
 
-                await $wire.addCapturedPage(
+                await $wire.captureAndProcessNow(
                     this.previewDataUrl,
                     'scan_' + Date.now() + '.jpg',
                     parseInt(this.rotate),
@@ -336,7 +338,8 @@
                     crop,
                     clientOcrText
                 );
-                this.previewDataUrl = null;
+                this.ocrRunning = false;
+                this.ocrStatusText = '';
             },
 
             get filterStyle() {
@@ -406,7 +409,7 @@
 
                 <div style="margin-top: 0.75rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem;">
                     <button type="button" x-show="cameraActive && !previewDataUrl" @click="captureFrame()" class="hosp-btn hosp-btn-success">
-                        Capture Page
+                        Capture Now
                     </button>
                     <label x-show="cameraActive && !previewDataUrl" style="display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; color: #d4d4d8; cursor: pointer;">
                         <input type="checkbox" x-model="autoCapture" />
@@ -415,11 +418,11 @@
                     <button type="button" x-show="cameraActive && !previewDataUrl" @click="stopCamera()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
                         Stop
                     </button>
-                    <button type="button" x-show="previewDataUrl" @click="retake()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
+                    <button type="button" x-show="previewDataUrl && !ocrRunning" @click="retake()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
                         Retake
                     </button>
-                    <button type="button" x-show="previewDataUrl" @click="confirmCapturedPage()" :disabled="ocrRunning" class="hosp-btn hosp-btn-primary">
-                        <span x-text="ocrRunning ? 'Running OCR...' : 'Add Page to Queue'"></span>
+                    <button type="button" x-show="previewDataUrl && !ocrRunning" @click="processCapturedImmediately()" class="hosp-btn hosp-btn-primary hosp-btn-sm">
+                        Re-run OCR
                     </button>
                     <button type="button" @click="showEnhancements = !showEnhancements" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
                         <span x-text="showEnhancements ? 'Hide Adjustments' : 'Adjust / Crop'"></span>
@@ -427,6 +430,20 @@
                 </div>
                 <div x-show="autoCaptureStatus !== '' && !previewDataUrl" style="margin-top: 0.375rem; text-align: center; font-size: 0.75rem; color: #38bdf8;" x-text="autoCaptureStatus"></div>
                 <div x-show="ocrStatusText !== ''" style="margin-top: 0.5rem; text-align: center; font-size: 0.75rem; color: #34d399;" x-text="ocrStatusText"></div>
+
+                @if ($captureAlertMessage !== '')
+                    <div style="margin-top: 0.75rem; border-radius: 0.5rem; padding: 0.75rem; font-size: 0.8125rem; {{ $captureAlertType === 'error' ? 'background: rgba(220,38,38,0.18); border: 1px solid rgba(220,38,38,0.5); color: #fca5a5;' : 'background: rgba(245,158,11,0.18); border: 1px solid rgba(245,158,11,0.5); color: #fcd34d;' }}">
+                        <p style="font-weight: 600; margin-bottom: 0.5rem;">{{ $captureAlertMessage }}</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                            <button type="button" @click="retake()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">Retake Photo</button>
+                            @if ($lastProcessedDocumentId)
+                                <a href="{{ route('filament.admin.pages.ocr-verification', ['document' => $lastProcessedDocumentId]) }}" class="hosp-btn hosp-btn-primary hosp-btn-sm">
+                                    Open Manual Verification
+                                </a>
+                            @endif
+                        </div>
+                    </div>
+                @endif
             </div>
 
             {{-- Enhancement & Crop Controls (Collapsible on mobile, visible on desktop when toggled) --}}
@@ -558,25 +575,10 @@
             </div>
         </div>
 
-        {{-- Queued Captured Pages --}}
-        @if (count($capturedPages) > 0)
-            <x-filament::section heading="Captured Pages Ready ({{ count($capturedPages) }})">
-                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.75rem;">
-                    @foreach ($capturedPages as $idx => $page)
-                        <div style="position: relative; overflow: hidden; border-radius: 0.5rem; border: 1px solid #d1d5db;">
-                            <img src="{{ $page['dataUrl'] }}" style="height: 7.5rem; width: 100%; object-fit: cover;" />
-                            <button type="button" wire:click="removeCapturedPage({{ $idx }})" style="position: absolute; right: 0.25rem; top: 0.25rem; border-radius: 0.25rem; background: #dc2626; padding: 0.125rem 0.375rem; font-size: 0.75rem; color: #fff; border: none; cursor: pointer;">×</button>
-                            <div style="padding: 0.375rem; text-align: center; font-size: 0.75rem;">Page {{ $idx + 1 }}</div>
-                        </div>
-                    @endforeach
-                </div>
-            </x-filament::section>
-        @endif
-
-        {{-- Save Action --}}
-        <div x-show="mode !== 'barcode'" style="display: flex; justify-content: flex-end;">
-            <x-filament::button wire:click="saveDocuments" wire:loading.attr="disabled" size="lg" icon="heroicon-o-cloud-arrow-up" style="width: 100%; max-width: 320px;">
-                Save &amp; Process Documents
+        {{-- Upload Action --}}
+        <div x-show="mode === 'upload'" style="display: flex; justify-content: flex-end;">
+            <x-filament::button wire:click="saveUploadedDocuments" wire:loading.attr="disabled" size="lg" icon="heroicon-o-cloud-arrow-up" style="width: 100%; max-width: 320px;">
+                Upload &amp; Process Now
             </x-filament::button>
         </div>
 
