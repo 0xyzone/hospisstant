@@ -24,25 +24,17 @@ export async function checkLabReportStatus(url: string): Promise<ReportStatusRes
 
     const html = await response.text();
 
-    const hasReportTable = /id=["']?reportdetail["']?/i.test(html);
-    const asksToSelectSample = /Please Select Sample Number/i.test(html);
+    const hasReportDetail = /id=["']?reportdetail["']?/i.test(html);
+    const hasTable = /<table\b/i.test(html);
 
-    if (hasReportTable && !asksToSelectSample) {
+    if (hasReportDetail || hasTable) {
       return { status: 'ready', url };
-    }
-
-    if (asksToSelectSample || /Select Sample No/i.test(html)) {
-      return {
-        status: 'unprocessed',
-        url,
-        message: 'This lab report still needs to be processed by the hospital. Please check again later.',
-      };
     }
 
     return {
       status: 'unprocessed',
       url,
-      message: 'No processed report was found yet for this Hospital No. and Lab No.',
+      message: 'This lab report still needs to be processed by the hospital. Please check again later.',
     };
   } catch (err) {
     return {

@@ -43,9 +43,10 @@ function LabScannerScreen() {
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const barcodeLockRef = useRef<{ code: string | null; count: number; locked: boolean }>({
+  const barcodeLockRef = useRef<{ code: string | null; count: number; lastSeenAt: number; locked: boolean }>({
     code: null,
     count: 0,
+    lastSeenAt: 0,
     locked: false,
   });
 
@@ -57,7 +58,7 @@ function LabScannerScreen() {
   }, []);
 
   const resetScan = () => {
-    barcodeLockRef.current = { code: null, count: 0, locked: false };
+    barcodeLockRef.current = { code: null, count: 0, lastSeenAt: 0, locked: false };
     setPendingNotice(null);
     setErrorMessage(null);
     setStatusMessage('Align the lab sticker inside the frame');
@@ -78,15 +79,21 @@ function LabScannerScreen() {
     const rawCode = (result.data ?? '').trim();
     if (!rawCode) return;
 
+    const now = Date.now();
     if (barcodeLockRef.current.code === rawCode) {
+      if (now - barcodeLockRef.current.lastSeenAt < 250) {
+        return;
+      }
       barcodeLockRef.current.count += 1;
+      barcodeLockRef.current.lastSeenAt = now;
     } else {
       barcodeLockRef.current.code = rawCode;
       barcodeLockRef.current.count = 1;
-      setStatusMessage(`Barcode ${rawCode} detected — hold steady...`);
+      barcodeLockRef.current.lastSeenAt = now;
+      setStatusMessage(`Barcode ${rawCode} seen — hold steady to focus...`);
     }
 
-    if (barcodeLockRef.current.count < 2) return;
+    if (barcodeLockRef.current.count < 4) return;
 
     barcodeLockRef.current.locked = true;
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -142,7 +149,7 @@ function LabScannerScreen() {
         setScannerOpen(false);
         setErrorMessage(
           !resolvedHosNo
-            ? 'Could not read Hospital No. from the sticker. Please check or enter it below.'
+            ? 'Could not read Username from the sticker. Please check or enter it below.'
             : 'Could not read Lab No. barcode. Please scan again or enter manually.'
         );
         setBusy(false);
@@ -334,12 +341,12 @@ function LabScannerScreen() {
             ) : null}
 
             <View>
-              <Text style={styles.label}>Hospital No. (Hos. No.)</Text>
+              <Text style={styles.label}>Username</Text>
               <TextInput
                 style={styles.input}
                 value={hosNo}
                 onChangeText={setHosNo}
-                placeholder="e.g. 82167118"
+                placeholder="Enter username"
                 placeholderTextColor="#64748b"
                 keyboardType="number-pad"
               />
@@ -352,7 +359,7 @@ function LabScannerScreen() {
                   style={styles.input}
                   value={labNo}
                   onChangeText={setLabNo}
-                  placeholder="e.g. 177478"
+                  placeholder="Enter lab number"
                   placeholderTextColor="#64748b"
                   keyboardType="number-pad"
                 />
@@ -363,7 +370,7 @@ function LabScannerScreen() {
                   style={styles.input}
                   value={bsYear}
                   onChangeText={setBsYear}
-                  placeholder="2083"
+                  placeholder="Enter BS year"
                   placeholderTextColor="#64748b"
                   keyboardType="number-pad"
                 />
