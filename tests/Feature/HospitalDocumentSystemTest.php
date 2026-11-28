@@ -369,4 +369,34 @@ TEXT;
         $this->assertSame('177770', $parsedFaded['lab_no']);
         $this->assertSame('2083', $parsedFaded['bs_year']);
     }
+
+    public function test_gemini_ocr_provider_transcribes_document_image(): void
+    {
+        \App\Models\SystemSetting::setValue('ocr.gemini_api_key', 'test-gemini-key', 'ocr', true);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => "BIR HOSPITAL\nReceipt No. : TP83/84-0015942\nHos. No. : 82167118\nName : NABIN LAL SHRESTHA\nTOTAL : 960.00",
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $tmp = tempnam(sys_get_temp_dir(), 'bill_') . '.jpg';
+        file_put_contents($tmp, 'fake-image-bytes');
+
+        try {
+            $provider = app(\App\Services\OCR\OcrManager::class)->resolve('gemini_ai');
+            $this->assertSame('gemini_ai', $provider->getName());
+            $res = $provider->recognize($tmp);
+            $this->assertSame('completed', $res->status);
+            $this->assertStringContainsString('TP83/84-0015942', (string) $res->rawText);
+        } finally {
+            @unlink($tmp);
+        }
+    }
 }
