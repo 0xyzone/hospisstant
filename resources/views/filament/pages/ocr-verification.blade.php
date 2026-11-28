@@ -56,9 +56,47 @@
                         @endif
                     </div>
 
-                    <div>
-                        <span class="hosp-label">Raw OCR Text ({{ $doc->latestOcrResult?->provider ?? 'none' }})</span>
-                        <pre class="hosp-pre">{{ $doc->latestOcrResult?->raw_text ?: 'No OCR text extracted.' }}</pre>
+                    <div
+                        x-data="{
+                            runningBrowserOcr: false,
+                            hasText: @js(filled($doc->latestOcrResult?->raw_text)),
+                            isImage: @js($displayFile && str_starts_with((string) $displayFile->mime_type, 'image/')),
+                            imageUrl: @js($displayFile ? $displayFile->signedViewUrl() : null),
+                            async runBrowserOcr() {
+                                if (!this.isImage || !this.imageUrl || this.runningBrowserOcr) return;
+                                this.runningBrowserOcr = true;
+                                try {
+                                    if (!window.Tesseract) {
+                                        await new Promise((resolve, reject) => {
+                                            const s = document.createElement('script');
+                                            s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+                                            s.onload = resolve;
+                                            s.onerror = reject;
+                                            document.head.appendChild(s);
+                                        });
+                                    }
+                                    const res = await window.Tesseract.recognize(this.imageUrl, 'eng');
+                                    const txt = res?.data?.text || '';
+                                    if (txt.trim() !== '') {
+                                        await $wire.applyBrowserOcr(txt);
+                                    }
+                                } catch (_) {}
+                                this.runningBrowserOcr = false;
+                            },
+                            init() {
+                                if (!this.hasText && this.isImage) {
+                                    this.runBrowserOcr();
+                                }
+                            }
+                        }"
+                    >
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.375rem;">
+                            <span class="hosp-label" style="margin: 0;">Raw OCR Text ({{ $doc->latestOcrResult?->provider ?? 'none' }})</span>
+                            <button type="button" x-show="isImage" @click="runBrowserOcr()" :disabled="runningBrowserOcr" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
+                                <span x-text="runningBrowserOcr ? 'Running OCR...' : 'Run Browser OCR'"></span>
+                            </button>
+                        </div>
+                        <pre class="hosp-pre">{{ $doc->latestOcrResult?->raw_text ?: 'No OCR text extracted yet.' }}</pre>
                     </div>
                 </div>
 

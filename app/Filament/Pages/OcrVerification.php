@@ -5,13 +5,17 @@ namespace App\Filament\Pages;
 use App\Jobs\ProcessDocumentJob;
 use App\Models\Document;
 use App\Models\DocumentCategory;
+use App\Models\DocumentExtraction;
+use App\Models\DocumentOcrResult;
 use App\Models\Encounter;
 use App\Models\Hospital;
 use App\Models\Patient;
 use App\Models\PatientIdentifier;
+use App\Services\AI\DocumentIntelligenceService;
 use App\Services\AuditService;
 use App\Services\Document\DocumentRelationshipService;
 use App\Services\Nepal\BikramSambatService;
+use App\Services\PatientMatchingService;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -305,7 +309,103 @@ class OcrVerification extends Page
             return;
         }
 
-        ProcessDocumentJob::dispatch($doc->id);
-        Notification::make()->title('Document queued for reprocessing')->info()->send();
+        ProcessDocumentJob::dispatchSync($doc->id);
+        $this->loadDocument($doc->id);
+        Notification::make()->title('Document reprocessed')->info()->send();
+    }
+
+    public function applyBrowserOcr(
+        string $rawText,
+        DocumentIntelligenceService $intelligence,
+        PatientMatchingService $patientMatcher,
+        DocumentRelationshipService $relationshipService,
+    ): void {
+        $doc = $this->document;
+        if (! $doc || trim($rawText) === '') {
+            return;
+        }
+
+        $ocrResult = DocumentOcrResult::create([
+            'document_id' => $doc->id,
+            'provider' => 'tesseract_js',
+            'raw_text' => trim($rawText),
+            'language_detected' => 'en',
+            'overall_confidence' => 78.0,
+            'status' => 'completed',
+            'processed_at' => now(),
+        ]);
+
+        $analysis = $intelligence->analyze($ocrResult->raw_text, $doc->hospital);
+        $extractedPatient = $analysis['extracted_data']['patient'] ?? [];
+        $patientCandidates = $patientMatcher->findCandidates(
+            name: $extractedPatient['full_name'] ?? null,
+            phone: $extractedPatient['phone'] ?? null,
+            hospitalRegNo: $extractedPatient['registration_number'] ?? null,
+            hospitalId: $analysis['hospital_id'] ?? $doc->hospital_id,
+        );
+
+        $suggestedPatientId = $doc->patient_id ?? ($patientCandidates->first()['patient']->id ?? null);
+
+        $docUpdates = [
+            'processing_status' => 'awaiting_verification',
+            'classification_confidence' => $analysis['classification_confidence'],
+        ];
+        if (! $doc->hospital_id && $analysis['hospital_id']) {
+            $docUpdates['hospital_id'] = $analysis['hospital_id'];
+        }
+        if (! $doc->document_category_id && $analysis['category_id']) {
+            $docUpdates['document_category_id'] = $analysis['category_id'];
+        }
+        if (! $doc->document_date && $analysis['normalized_ad_date']) {
+            $docUpdates['document_date'] = $analysis['normalized_ad_date'];
+            $docUpdates['document_date_bs'] = $analysis['bs_date'];
+            $docUpdates['extracted_date_text'] = $analysis['extracted_date_text'];
+        }
+        foreach (['bill_number', 'receipt_number', 'report_number', 'registration_number'] as $numField) {
+            $val = $analysis['extracted_data']['document'][$numField] ?? null;
+            if (empty($doc->{$numField}) && ! empty($val)) {
+                $docUpdates[$numField] = $val;
+            }
+        }
+        if ($doc->total_amount === null && isset($analysis['extracted_data']['financial']['total_amount'])) {
+            $docUpdates['total_amount'] = $analysis['extracted_data']['financial']['total_amount'];
+        }
+
+        $doc->update($docUpdates);
+        $doc->refresh();
+        $encounterCandidates = $relationshipService->suggestEncounters($doc);
+
+        DocumentExtraction::updateOrCreate(
+            ['document_id' => $doc->id],
+            [
+                'ocr_result_id' => $ocrResult->id,
+                'extracted_data' => $analysis['extracted_data'],
+                'field_confidences' => $analysis['field_confidences'],
+                'low_confidence_fields' => $analysis['low_confidence_fields'],
+                'suggested_category_id' => $analysis['category_id'],
+                'suggested_patient_id' => $suggestedPatientId,
+                'suggested_hospital_id' => $analysis['hospital_id'],
+                'suggested_encounter_id' => $doc->encounter_id ?? ($encounterCandidates->first()['encounter']->id ?? null),
+                'patient_match_candidates' => $patientCandidates->map(fn ($c): array => [
+                    'patient_id' => $c['patient']->id,
+                    'patient_code' => $c['patient']->patient_code,
+                    'full_name' => $c['patient']->full_name,
+                    'phone' => $c['patient']->phone,
+                    'score' => $c['score'],
+                    'reasons' => $c['reasons'],
+                ])->all(),
+                'encounter_match_candidates' => $encounterCandidates->map(fn ($c): array => [
+                    'encounter_id' => $c['encounter']->id,
+                    'encounter_code' => $c['encounter']->encounter_code,
+                    'hospital_name' => $c['encounter']->hospital?->name,
+                    'visit_date' => $c['encounter']->visit_date?->format('Y-m-d'),
+                    'score' => $c['score'],
+                    'reasons' => $c['reasons'],
+                ])->all(),
+            ]
+        );
+
+        $this->loadDocument($doc->id);
+        Notification::make()->title('Browser OCR extracted fields')->success()->send();
     }
 }

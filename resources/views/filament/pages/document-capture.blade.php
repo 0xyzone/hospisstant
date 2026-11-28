@@ -127,6 +127,43 @@
                 this.previewDataUrl = null;
             },
 
+            async prepareImageForOcr(dataUrl, rotateDeg) {
+                return await new Promise((resolve) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const maxDim = 1600;
+                        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                        const w = Math.round(img.width * scale);
+                        const h = Math.round(img.height * scale);
+                        const rad = ((rotateDeg % 360) * Math.PI) / 180;
+                        const swap = Math.abs(rotateDeg % 180) === 90;
+
+                        const c = document.createElement('canvas');
+                        c.width = swap ? h : w;
+                        c.height = swap ? w : h;
+                        const ctx = c.getContext('2d');
+                        ctx.translate(c.width / 2, c.height / 2);
+                        ctx.rotate(rad);
+                        ctx.drawImage(img, -w / 2, -h / 2, w, h);
+
+                        try {
+                            const imgData = ctx.getImageData(0, 0, c.width, c.height);
+                            const d = imgData.data;
+                            for (let i = 0; i < d.length; i += 4) {
+                                const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                                const boosted = Math.max(0, Math.min(255, (gray - 128) * 1.45 + 128));
+                                d[i] = d[i + 1] = d[i + 2] = boosted;
+                            }
+                            ctx.putImageData(imgData, 0, 0);
+                        } catch (_) {}
+
+                        resolve(c.toDataURL('image/jpeg', 0.92));
+                    };
+                    img.onerror = () => resolve(dataUrl);
+                    img.src = dataUrl;
+                });
+            },
+
             async confirmCapturedPage() {
                 if (!this.previewDataUrl) return;
                 const crop = this.cropEnabled ? {
@@ -140,7 +177,7 @@
                 let clientOcrText = null;
                 if (!this.serverOcr) {
                     this.ocrRunning = true;
-                    this.ocrStatusText = 'Running automatic OCR on captured document...';
+                    this.ocrStatusText = 'Enhancing & running OCR on captured document...';
                     try {
                         if (!window.Tesseract) {
                             await new Promise((resolve, reject) => {
@@ -151,11 +188,16 @@
                                 document.head.appendChild(s);
                             });
                         }
-                        const res = await window.Tesseract.recognize(this.previewDataUrl, 'eng');
+                        const ocrInput = await this.prepareImageForOcr(this.previewDataUrl, parseInt(this.rotate));
+                        const res = await window.Tesseract.recognize(ocrInput, 'eng');
                         clientOcrText = res?.data?.text || null;
-                    } catch (_) {}
+                        this.ocrStatusText = clientOcrText
+                            ? ('OCR extracted ' + clientOcrText.trim().length + ' chars.')
+                            : 'OCR completed (no text detected).';
+                    } catch (err) {
+                        this.ocrStatusText = 'OCR skipped (' + (err?.message || 'worker error') + ').';
+                    }
                     this.ocrRunning = false;
-                    this.ocrStatusText = '';
                 }
 
                 await $wire.addCapturedPage(
@@ -273,8 +315,8 @@
                     <div style="margin-bottom: 0.75rem; border-radius: 0.5rem; background: rgba(127,29,29,0.6); padding: 0.75rem; font-size: 0.875rem; color: #fecaca;" x-text="cameraError"></div>
                 </template>
 
-                <div class="hosp-camera-viewport" style="min-height: 300px; height: 340px;">
-                    <video x-ref="video" autoplay playsinline muted x-show="cameraActive && !previewDataUrl" style="height: 100%; width: 100%; object-fit: cover;"></video>
+                <div class="hosp-camera-viewport" style="min-height: 280px; max-height: 70vh; height: auto;">
+                    <video x-ref="video" autoplay playsinline muted x-show="cameraActive && !previewDataUrl" style="max-height: 70vh; width: 100%; height: auto; object-fit: contain; display: block;"></video>
                     <canvas x-ref="canvas" style="display: none;"></canvas>
 
                     <div x-show="cameraActive && !previewDataUrl" class="hosp-camera-guide"></div>
