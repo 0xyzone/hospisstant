@@ -34,51 +34,61 @@ class GeminiOcrProvider implements OcrProviderInterface
         $mimeType = $this->detectMimeType($absoluteFilePath);
         $prompt = 'Transcribe all visible text from this hospital bill, invoice, receipt, prescription, or medical report verbatim (both English and Nepali Unicode). Preserve line breaks and labels like Name, Age/Gender, Hos. No., IP No., Invoice No., Receipt No., Bill No., Inv. Date, Rec. Date, Sub Total, Discount, Total, Paid Amount, Due Amount, and LabNo. Do not invent or summarize.';
 
-        try {
-            $response = Http::connectTimeout(10)
-                ->timeout(35)
-                ->withOptions([
-                    'curl' => [
-                        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-                    ],
-                ])
-                ->post(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={$apiKey}",
-                [
-                    'contents' => [[
-                        'parts' => [
-                            ['text' => $prompt],
-                            [
-                                'inline_data' => [
-                                    'mime_type' => $mimeType,
-                                    'data' => base64_encode($content),
-                                ],
-                            ],
+        $models = ['gemini-3.8-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+        $lastError = 'Gemini API request failed.';
+
+        foreach ($models as $model) {
+            try {
+                $response = Http::connectTimeout(10)
+                    ->timeout(35)
+                    ->withOptions([
+                        'curl' => [
+                            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
                         ],
-                    ]],
-                ]
-            );
+                    ])
+                    ->post(
+                        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}",
+                        [
+                            'contents' => [[
+                                'parts' => [
+                                    ['text' => $prompt],
+                                    [
+                                        'inline_data' => [
+                                            'mime_type' => $mimeType,
+                                            'data' => base64_encode($content),
+                                        ],
+                                    ],
+                                ],
+                            ]],
+                        ]
+                    );
 
-            if ($response->failed()) {
+                if ($response->successful()) {
+                    $text = $response->json('candidates.0.content.parts.0.text');
+                    $text = is_string($text) ? trim($text) : null;
+
+                    return new OcrResultData(
+                        provider: $this->getName(),
+                        rawText: $text !== '' ? $text : null,
+                        confidence: $text ? 92.0 : 0.0,
+                        languageDetected: 'en',
+                        rawPayload: $response->body(),
+                        status: 'completed',
+                    );
+                }
+
                 $apiMsg = $response->json('error.message') ?? ('HTTP ' . $response->status());
+                $lastError = "Gemini API error ({$model}): {$apiMsg}";
 
-                return new OcrResultData($this->getName(), null, null, null, $response->body(), 'failed', "Gemini API error: {$apiMsg}");
+                if (! in_array($response->status(), [404, 429, 503], true)) {
+                    return new OcrResultData($this->getName(), null, null, null, $response->body(), 'failed', $lastError);
+                }
+            } catch (\Throwable $e) {
+                $lastError = 'Gemini request failed: ' . $e->getMessage();
             }
-
-            $text = $response->json('candidates.0.content.parts.0.text');
-            $text = is_string($text) ? trim($text) : null;
-
-            return new OcrResultData(
-                provider: $this->getName(),
-                rawText: $text !== '' ? $text : null,
-                confidence: $text ? 92.0 : 0.0,
-                languageDetected: 'en',
-                rawPayload: $response->body(),
-                status: 'completed',
-            );
-        } catch (\Throwable $e) {
-            return new OcrResultData($this->getName(), null, null, null, null, 'failed', 'Gemini request failed: ' . $e->getMessage());
         }
+
+        return new OcrResultData($this->getName(), null, null, null, null, 'failed', $lastError);
     }
 
     private function detectMimeType(string $path): string
