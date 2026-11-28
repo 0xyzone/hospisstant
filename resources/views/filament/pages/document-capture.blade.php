@@ -20,7 +20,7 @@
             cropY: 5,
             cropW: 90,
             cropH: 90,
-
+            showEnhancements: false,
             barcodeScanning: false,
             barcodeStream: null,
             barcodeTimer: null,
@@ -35,7 +35,7 @@
                 this.barcodeStatus = 'Starting rear camera...';
                 try {
                     this.barcodeStream = await navigator.mediaDevices.getUserMedia({
-                        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
                         audio: false
                     });
                     this.$refs.barcodeVideo.srcObject = this.barcodeStream;
@@ -100,7 +100,7 @@
                     this.$refs.video.srcObject = this.stream;
                     this.cameraActive = true;
                 } catch (e) {
-                    this.cameraError = 'Camera unavailable or permission denied. Use File Upload or grant camera access.';
+                    this.cameraError = 'Camera unavailable or permission denied. Use Upload Files or grant camera access.';
                 }
             },
 
@@ -225,8 +225,239 @@
         x-on:livewire:navigating.window="stopCamera(); stopBarcodeScanner()"
         class="hosp-stack"
     >
-        {{-- Context Selection Card --}}
-        <x-filament::section heading="Document Context (Optional)">
+        {{-- Top Mode Switcher (Always at the top for mobile & desktop) --}}
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem;">
+            <button
+                type="button"
+                @click="mode = 'camera'; stopBarcodeScanner()"
+                :class="mode === 'camera' ? 'hosp-btn hosp-btn-primary hosp-btn-sm' : 'hosp-btn hosp-btn-secondary hosp-btn-sm'"
+                style="width: 100%;"
+            >
+                Camera Scan
+            </button>
+            <button
+                type="button"
+                @click="mode = 'upload'; stopCamera(); stopBarcodeScanner()"
+                :class="mode === 'upload' ? 'hosp-btn hosp-btn-primary hosp-btn-sm' : 'hosp-btn hosp-btn-secondary hosp-btn-sm'"
+                style="width: 100%;"
+            >
+                Upload Files
+            </button>
+            <button
+                type="button"
+                @click="mode = 'barcode'; stopCamera()"
+                :class="mode === 'barcode' ? 'hosp-btn hosp-btn-primary hosp-btn-sm' : 'hosp-btn hosp-btn-secondary hosp-btn-sm'"
+                style="width: 100%;"
+            >
+                Lab Barcode
+            </button>
+        </div>
+
+        {{-- Camera Scanner Workspace --}}
+        <div x-show="mode === 'camera'" class="hosp-grid-3">
+            <div class="hosp-scanner-box hosp-col-span-2">
+                <template x-if="cameraError">
+                    <div style="margin-bottom: 0.75rem; border-radius: 0.5rem; background: rgba(127,29,29,0.6); padding: 0.75rem; font-size: 0.875rem; color: #fecaca;" x-text="cameraError"></div>
+                </template>
+
+                <div class="hosp-camera-viewport" style="min-height: 260px; max-height: 62vh; height: auto;">
+                    <video x-ref="video" autoplay playsinline muted x-show="cameraActive && !previewDataUrl" style="max-height: 62vh; width: 100%; height: auto; object-fit: contain; display: block;"></video>
+                    <canvas x-ref="canvas" style="display: none;"></canvas>
+
+                    <div x-show="cameraActive && !previewDataUrl" class="hosp-camera-guide"></div>
+
+                    <template x-if="previewDataUrl">
+                        <div style="position: relative; display: flex; max-height: 62vh; width: 100%; align-items: center; justify-content: center; overflow: hidden;">
+                            <img :src="previewDataUrl" :style="filterStyle" style="max-height: 60vh; object-fit: contain; transition: transform 0.2s;" />
+                            <div
+                                x-show="cropEnabled"
+                                :style="`left:${cropX}%; top:${cropY}%; width:${cropW}%; height:${cropH}%;`"
+                                style="pointer-events: none; position: absolute; border: 2px solid #fbbf24; background: rgba(251,191,36,0.1);"
+                            ></div>
+                        </div>
+                    </template>
+
+                    <div x-show="!cameraActive && !previewDataUrl" style="text-align: center; color: #9ca3af; padding: 1.5rem;">
+                        <p style="margin-bottom: 0.75rem; font-size: 0.875rem;">Start camera to scan hospital bills, prescriptions, or lab reports.</p>
+                        <button type="button" @click="startCamera()" class="hosp-btn hosp-btn-success">
+                            Start Camera
+                        </button>
+                    </div>
+                </div>
+
+                <div style="margin-top: 0.75rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem;">
+                    <button type="button" x-show="cameraActive && !previewDataUrl" @click="captureFrame()" class="hosp-btn hosp-btn-success">
+                        Capture Page
+                    </button>
+                    <button type="button" x-show="cameraActive && !previewDataUrl" @click="stopCamera()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
+                        Stop
+                    </button>
+                    <button type="button" x-show="previewDataUrl" @click="retake()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
+                        Retake
+                    </button>
+                    <button type="button" x-show="previewDataUrl" @click="confirmCapturedPage()" :disabled="ocrRunning" class="hosp-btn hosp-btn-primary">
+                        <span x-text="ocrRunning ? 'Running OCR...' : 'Add Page to Queue'"></span>
+                    </button>
+                    <button type="button" @click="showEnhancements = !showEnhancements" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
+                        <span x-text="showEnhancements ? 'Hide Adjustments' : 'Adjust / Crop'"></span>
+                    </button>
+                </div>
+                <div x-show="ocrStatusText !== ''" style="margin-top: 0.5rem; text-align: center; font-size: 0.75rem; color: #34d399;" x-text="ocrStatusText"></div>
+            </div>
+
+            {{-- Enhancement & Crop Controls (Collapsible on mobile, visible on desktop when toggled) --}}
+            <div x-show="showEnhancements" class="hosp-card hosp-stack" style="gap: 0.875rem;">
+                <div>
+                    <h3 style="font-size: 0.875rem; font-weight: 700;">Scan Enhancement &amp; Crop</h3>
+                    <p style="font-size: 0.75rem; color: #71717a;">Original captured bytes are always preserved separately.</p>
+                </div>
+
+                <div style="display: flex; gap: 0.5rem;">
+                    <button type="button" @click="rotate = (rotate - 90) % 360" class="hosp-btn hosp-btn-secondary hosp-btn-sm" style="flex: 1;">-90°</button>
+                    <button type="button" @click="rotate = (rotate + 90) % 360" class="hosp-btn hosp-btn-secondary hosp-btn-sm" style="flex: 1;">+90°</button>
+                    <button type="button" @click="rotate = 0; brightness = 4; contrast = 12; sharpen = 10; grayscale = false" class="hosp-btn hosp-btn-secondary hosp-btn-sm">Reset</button>
+                </div>
+
+                <div>
+                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Brightness</span><span x-text="brightness"></span></label>
+                    <input type="range" min="-40" max="40" x-model="brightness" style="width: 100%;" />
+                </div>
+
+                <div>
+                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Contrast / Shadow Cleanup</span><span x-text="contrast"></span></label>
+                    <input type="range" min="-30" max="50" x-model="contrast" style="width: 100%;" />
+                </div>
+
+                <div>
+                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Sharpen</span><span x-text="sharpen"></span></label>
+                    <input type="range" min="0" max="30" x-model="sharpen" style="width: 100%;" />
+                </div>
+
+                <label style="display: flex; align-items: center; justify-content: space-between; font-size: 0.8125rem; cursor: pointer;">
+                    <span>Print Grayscale Mode</span>
+                    <input type="checkbox" x-model="grayscale" />
+                </label>
+
+                <label style="display: flex; align-items: center; justify-content: space-between; font-size: 0.8125rem; cursor: pointer;">
+                    <span>Manual Crop Box</span>
+                    <input type="checkbox" x-model="cropEnabled" />
+                </label>
+
+                <div x-show="cropEnabled" class="hosp-grid-2" style="gap: 0.5rem; font-size: 0.75rem;">
+                    <div><span class="hosp-label">Left %</span><input type="number" min="0" max="80" x-model="cropX" class="hosp-input" /></div>
+                    <div><span class="hosp-label">Top %</span><input type="number" min="0" max="80" x-model="cropY" class="hosp-input" /></div>
+                    <div><span class="hosp-label">Width %</span><input type="number" min="10" max="100" x-model="cropW" class="hosp-input" /></div>
+                    <div><span class="hosp-label">Height %</span><input type="number" min="10" max="100" x-model="cropH" class="hosp-input" /></div>
+                </div>
+            </div>
+        </div>
+
+        {{-- File / Batch Upload Workspace --}}
+        <div x-show="mode === 'upload'" class="hosp-upload-zone">
+            <input
+                type="file"
+                wire:model="uploadedFiles"
+                multiple
+                accept="image/*,.pdf"
+                style="font-size: 0.875rem; max-width: 100%;"
+            />
+            <p style="margin-top: 0.75rem; font-size: 0.75rem; color: #71717a;">
+                Supports JPG, PNG, WebP, and multi-page PDFs. Originals are stored privately without destructive compression.
+            </p>
+
+            @if (count($uploadedFiles) > 0)
+                <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;">
+                    @foreach ($uploadedFiles as $file)
+                        <span class="hosp-badge hosp-badge-info">{{ $file->getClientOriginalName() }}</span>
+                    @endforeach
+                </div>
+            @endif
+        </div>
+
+        {{-- Lab Barcode Scanner Workspace --}}
+        <div x-show="mode === 'barcode'" class="hosp-grid-2">
+            <div class="hosp-scanner-box">
+                <template x-if="barcodeError">
+                    <div style="margin-bottom: 0.75rem; border-radius: 0.5rem; background: rgba(127,29,29,0.6); padding: 0.75rem; font-size: 0.875rem; color: #fecaca;" x-text="barcodeError"></div>
+                </template>
+                <div class="hosp-camera-viewport" style="min-height: 0; height: 260px; width: 100%;">
+                    <video x-ref="barcodeVideo" autoplay playsinline muted x-show="barcodeScanning" style="height: 100%; width: 100%; object-fit: cover;"></video>
+                    <div x-show="barcodeScanning" class="hosp-camera-guide" style="inset: 22% 10%; border-color: rgba(56, 189, 248, 0.85);"></div>
+                    <div x-show="!barcodeScanning" style="text-align: center; color: #9ca3af; padding: 1.5rem;">
+                        <p style="margin-bottom: 0.75rem; font-size: 0.875rem;">Scan the Lab Sticker barcode (e.g., Bir Hospital LabNo 177478) to fetch the report directly.</p>
+                        <button type="button" @click="startBarcodeScanner()" class="hosp-btn hosp-btn-primary">
+                            Start Barcode Scanner
+                        </button>
+                    </div>
+                </div>
+                <div style="margin-top: 0.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                    <span style="font-size: 0.75rem; color: #34d399;" x-text="barcodeStatus"></span>
+                    <button type="button" x-show="barcodeScanning" @click="stopBarcodeScanner()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
+                        Stop
+                    </button>
+                </div>
+            </div>
+
+            <div class="hosp-card hosp-stack" style="gap: 0.875rem;">
+                <div>
+                    <h3 style="font-size: 0.9375rem; font-weight: 700;">Fetch Lab Report from Hospital Portal</h3>
+                    <p style="font-size: 0.75rem; color: #71717a;">Select the Hospital in Context below (or Bir Hospital by default), then scan or enter Hos. No. and Lab No.</p>
+                </div>
+
+                <div>
+                    <label class="hosp-label">Hospital No (Hos. No. / Username)</label>
+                    <input type="text" wire:model.live.debounce.300ms="hos_no" placeholder="e.g., 82167118" class="hosp-input" />
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                    <div>
+                        <label class="hosp-label">Lab No (from Barcode)</label>
+                        <input type="text" wire:model.live.debounce.300ms="lab_no" placeholder="e.g., 177478" class="hosp-input" />
+                    </div>
+                    <div>
+                        <label class="hosp-label">BS Year</label>
+                        <input type="text" wire:model.live.debounce.300ms="bs_year" placeholder="e.g., 2083" class="hosp-input" />
+                    </div>
+                </div>
+
+                @if ($this->labReportPreviewUrl)
+                    <div style="border-radius: 0.5rem; background: rgba(2, 132, 199, 0.08); padding: 0.625rem 0.75rem; font-size: 0.75rem; word-break: break-all;">
+                        <span style="font-weight: 600;">Target URL:</span> {{ $this->labReportPreviewUrl }}
+                    </div>
+                @endif
+
+                <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+                    <x-filament::button wire:click="fetchLabReport" wire:loading.attr="disabled" color="success" icon="heroicon-o-arrow-down-tray">
+                        Fetch &amp; Save Lab Report
+                    </x-filament::button>
+                </div>
+            </div>
+        </div>
+
+        {{-- Queued Captured Pages --}}
+        @if (count($capturedPages) > 0)
+            <x-filament::section heading="Captured Pages Ready ({{ count($capturedPages) }})">
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.75rem;">
+                    @foreach ($capturedPages as $idx => $page)
+                        <div style="position: relative; overflow: hidden; border-radius: 0.5rem; border: 1px solid #d1d5db;">
+                            <img src="{{ $page['dataUrl'] }}" style="height: 7.5rem; width: 100%; object-fit: cover;" />
+                            <button type="button" wire:click="removeCapturedPage({{ $idx }})" style="position: absolute; right: 0.25rem; top: 0.25rem; border-radius: 0.25rem; background: #dc2626; padding: 0.125rem 0.375rem; font-size: 0.75rem; color: #fff; border: none; cursor: pointer;">×</button>
+                            <div style="padding: 0.375rem; text-align: center; font-size: 0.75rem;">Page {{ $idx + 1 }}</div>
+                        </div>
+                    @endforeach
+                </div>
+            </x-filament::section>
+        @endif
+
+        {{-- Save Action --}}
+        <div x-show="mode !== 'barcode'" style="display: flex; justify-content: flex-end;">
+            <x-filament::button wire:click="saveDocuments" wire:loading.attr="disabled" size="lg" icon="heroicon-o-cloud-arrow-up" style="width: 100%; max-width: 320px;">
+                Save &amp; Process Documents
+            </x-filament::button>
+        </div>
+
+        {{-- Collapsible Document Context (Optional) --}}
+        <x-filament::section heading="Document Context (Optional — Patient, Hospital, Visit)" collapsible collapsed>
             <div class="hosp-grid-4">
                 <div>
                     <label class="hosp-label">Search / Select Patient</label>
@@ -282,229 +513,5 @@
                 </div>
             </div>
         </x-filament::section>
-
-        {{-- Mode Switcher --}}
-        <div class="hosp-tabs">
-            <button
-                type="button"
-                @click="mode = 'camera'"
-                :class="mode === 'camera' ? 'hosp-btn hosp-btn-primary' : 'hosp-btn hosp-btn-secondary'"
-            >
-                Mobile / Webcam Scanner
-            </button>
-            <button
-                type="button"
-                @click="mode = 'upload'; stopCamera(); stopBarcodeScanner()"
-                :class="mode === 'upload' ? 'hosp-btn hosp-btn-primary' : 'hosp-btn hosp-btn-secondary'"
-            >
-                Upload Images / PDFs (Batch)
-            </button>
-            <button
-                type="button"
-                @click="mode = 'barcode'; stopCamera()"
-                :class="mode === 'barcode' ? 'hosp-btn hosp-btn-primary' : 'hosp-btn hosp-btn-secondary'"
-            >
-                Scan Lab Barcode
-            </button>
-        </div>
-
-        {{-- Camera Scanner Workspace --}}
-        <div x-show="mode === 'camera'" class="hosp-grid-3">
-            <div class="hosp-scanner-box hosp-col-span-2">
-                <template x-if="cameraError">
-                    <div style="margin-bottom: 0.75rem; border-radius: 0.5rem; background: rgba(127,29,29,0.6); padding: 0.75rem; font-size: 0.875rem; color: #fecaca;" x-text="cameraError"></div>
-                </template>
-
-                <div class="hosp-camera-viewport" style="min-height: 280px; max-height: 70vh; height: auto;">
-                    <video x-ref="video" autoplay playsinline muted x-show="cameraActive && !previewDataUrl" style="max-height: 70vh; width: 100%; height: auto; object-fit: contain; display: block;"></video>
-                    <canvas x-ref="canvas" style="display: none;"></canvas>
-
-                    <div x-show="cameraActive && !previewDataUrl" class="hosp-camera-guide"></div>
-
-                    <template x-if="previewDataUrl">
-                        <div style="position: relative; display: flex; max-height: 480px; width: 100%; align-items: center; justify-content: center; overflow: hidden;">
-                            <img :src="previewDataUrl" :style="filterStyle" style="max-height: 460px; object-fit: contain; transition: transform 0.2s;" />
-                            <div
-                                x-show="cropEnabled"
-                                :style="`left:${cropX}%; top:${cropY}%; width:${cropW}%; height:${cropH}%;`"
-                                style="pointer-events: none; position: absolute; border: 2px solid #fbbf24; background: rgba(251,191,36,0.1);"
-                            ></div>
-                        </div>
-                    </template>
-
-                    <div x-show="!cameraActive && !previewDataUrl" style="text-align: center; color: #9ca3af; padding: 1.5rem;">
-                        <p style="margin-bottom: 0.75rem; font-size: 0.875rem;">Start camera to scan hospital bills, prescriptions, or lab reports.</p>
-                        <button type="button" @click="startCamera()" class="hosp-btn hosp-btn-success">
-                            Start Camera
-                        </button>
-                    </div>
-                </div>
-
-                <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem;">
-                    <button type="button" x-show="cameraActive && !previewDataUrl" @click="captureFrame()" class="hosp-btn hosp-btn-success">
-                        Capture Page
-                    </button>
-                    <button type="button" x-show="cameraActive && !previewDataUrl" @click="stopCamera()" class="hosp-btn hosp-btn-secondary">
-                        Stop Camera
-                    </button>
-                    <button type="button" x-show="previewDataUrl" @click="retake()" class="hosp-btn hosp-btn-secondary">
-                        Retake
-                    </button>
-                    <button type="button" x-show="previewDataUrl" @click="confirmCapturedPage()" :disabled="ocrRunning" class="hosp-btn hosp-btn-primary">
-                        <span x-text="ocrRunning ? 'Running OCR...' : 'Add Page to Queue'"></span>
-                    </button>
-                </div>
-                <div x-show="ocrStatusText !== ''" style="margin-top: 0.5rem; text-align: center; font-size: 0.75rem; color: #34d399;" x-text="ocrStatusText"></div>
-            </div>
-
-            {{-- Enhancement & Crop Controls --}}
-            <div class="hosp-card hosp-stack" style="gap: 1rem;">
-                <div>
-                    <h3 style="font-size: 0.875rem; font-weight: 700;">Scan Enhancement &amp; Crop</h3>
-                    <p style="font-size: 0.75rem; color: #71717a;">Original captured bytes are always preserved separately.</p>
-                </div>
-
-                <div style="display: flex; gap: 0.5rem;">
-                    <button type="button" @click="rotate = (rotate - 90) % 360" class="hosp-btn hosp-btn-secondary hosp-btn-sm" style="flex: 1;">Rotate -90°</button>
-                    <button type="button" @click="rotate = (rotate + 90) % 360" class="hosp-btn hosp-btn-secondary hosp-btn-sm" style="flex: 1;">Rotate +90°</button>
-                    <button type="button" @click="rotate = 0; brightness = 4; contrast = 12; sharpen = 10; grayscale = false" class="hosp-btn hosp-btn-secondary hosp-btn-sm">Reset</button>
-                </div>
-
-                <div>
-                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Brightness</span><span x-text="brightness"></span></label>
-                    <input type="range" min="-40" max="40" x-model="brightness" style="width: 100%;" />
-                </div>
-
-                <div>
-                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Contrast / Shadow Cleanup</span><span x-text="contrast"></span></label>
-                    <input type="range" min="-30" max="50" x-model="contrast" style="width: 100%;" />
-                </div>
-
-                <div>
-                    <label class="hosp-label" style="display: flex; justify-content: space-between;"><span>Sharpen</span><span x-text="sharpen"></span></label>
-                    <input type="range" min="0" max="30" x-model="sharpen" style="width: 100%;" />
-                </div>
-
-                <label style="display: flex; align-items: center; justify-content: space-between; font-size: 0.8125rem; cursor: pointer;">
-                    <span>Print Grayscale Mode</span>
-                    <input type="checkbox" x-model="grayscale" />
-                </label>
-
-                <label style="display: flex; align-items: center; justify-content: space-between; font-size: 0.8125rem; cursor: pointer;">
-                    <span>Manual Crop Box</span>
-                    <input type="checkbox" x-model="cropEnabled" />
-                </label>
-
-                <div x-show="cropEnabled" class="hosp-grid-2" style="gap: 0.5rem; font-size: 0.75rem;">
-                    <div><span class="hosp-label">Left %</span><input type="number" min="0" max="80" x-model="cropX" class="hosp-input" /></div>
-                    <div><span class="hosp-label">Top %</span><input type="number" min="0" max="80" x-model="cropY" class="hosp-input" /></div>
-                    <div><span class="hosp-label">Width %</span><input type="number" min="10" max="100" x-model="cropW" class="hosp-input" /></div>
-                    <div><span class="hosp-label">Height %</span><input type="number" min="10" max="100" x-model="cropH" class="hosp-input" /></div>
-                </div>
-            </div>
-        </div>
-
-        {{-- File / Batch Upload Workspace --}}
-        <div x-show="mode === 'upload'" class="hosp-upload-zone">
-            <input
-                type="file"
-                wire:model="uploadedFiles"
-                multiple
-                accept="image/*,.pdf"
-                style="font-size: 0.875rem;"
-            />
-            <p style="margin-top: 0.75rem; font-size: 0.75rem; color: #71717a;">
-                Supports JPG, PNG, WebP, and multi-page PDFs. Originals are stored privately without destructive compression.
-            </p>
-
-            @if (count($uploadedFiles) > 0)
-                <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;">
-                    @foreach ($uploadedFiles as $file)
-                        <span class="hosp-badge hosp-badge-info">{{ $file->getClientOriginalName() }}</span>
-                    @endforeach
-                </div>
-            @endif
-        </div>
-
-        {{-- Lab Barcode Scanner Workspace --}}
-        <div x-show="mode === 'barcode'" class="hosp-grid-2">
-            <div class="hosp-scanner-box">
-                <template x-if="barcodeError">
-                    <div style="margin-bottom: 0.75rem; border-radius: 0.5rem; background: rgba(127,29,29,0.6); padding: 0.75rem; font-size: 0.875rem; color: #fecaca;" x-text="barcodeError"></div>
-                </template>
-                <div class="hosp-camera-viewport" style="min-height: 300px;">
-                    <video x-ref="barcodeVideo" autoplay playsinline x-show="barcodeScanning" style="max-height: 380px; width: 100%; object-fit: contain;"></video>
-                    <div x-show="barcodeScanning" class="hosp-camera-guide" style="inset: 25% 15%; border-color: rgba(56, 189, 248, 0.85);"></div>
-                    <div x-show="!barcodeScanning" style="text-align: center; color: #9ca3af; padding: 1.5rem;">
-                        <p style="margin-bottom: 0.75rem; font-size: 0.875rem;">Scan the Lab Sticker barcode (e.g., Bir Hospital LabNo 177478) to fetch the report directly.</p>
-                        <button type="button" @click="startBarcodeScanner()" class="hosp-btn hosp-btn-primary">
-                            Start Barcode Scanner
-                        </button>
-                    </div>
-                </div>
-                <div style="margin-top: 0.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
-                    <span style="font-size: 0.75rem; color: #34d399;" x-text="barcodeStatus"></span>
-                    <button type="button" x-show="barcodeScanning" @click="stopBarcodeScanner()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
-                        Stop Scanner
-                    </button>
-                </div>
-            </div>
-
-            <div class="hosp-card hosp-stack" style="gap: 1rem;">
-                <div>
-                    <h3 style="font-size: 0.9375rem; font-weight: 700;">Fetch Lab Report from Hospital Portal</h3>
-                    <p style="font-size: 0.75rem; color: #71717a;">Select the Hospital (e.g., Bir Hospital) above, then scan or enter the Hospital No and Lab No.</p>
-                </div>
-
-                <div>
-                    <label class="hosp-label">Hospital No (Hos. No. / Username)</label>
-                    <input type="text" wire:model.live.debounce.300ms="hos_no" placeholder="e.g., 82167118" class="hosp-input" />
-                </div>
-
-                <div class="hosp-grid-2" style="gap: 0.75rem;">
-                    <div>
-                        <label class="hosp-label">Lab No (from Barcode)</label>
-                        <input type="text" wire:model.live.debounce.300ms="lab_no" placeholder="e.g., 177478" class="hosp-input" />
-                    </div>
-                    <div>
-                        <label class="hosp-label">BS Year</label>
-                        <input type="text" wire:model.live.debounce.300ms="bs_year" placeholder="e.g., 2083" class="hosp-input" />
-                    </div>
-                </div>
-
-                @if ($this->labReportPreviewUrl)
-                    <div style="border-radius: 0.5rem; background: rgba(2, 132, 199, 0.08); padding: 0.625rem 0.75rem; font-size: 0.75rem; word-break: break-all;">
-                        <span style="font-weight: 600;">Target URL:</span> {{ $this->labReportPreviewUrl }}
-                    </div>
-                @endif
-
-                <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
-                    <x-filament::button wire:click="fetchLabReport" wire:loading.attr="disabled" color="success" icon="heroicon-o-arrow-down-tray">
-                        Fetch &amp; Save Lab Report
-                    </x-filament::button>
-                </div>
-            </div>
-        </div>
-
-        {{-- Queued Captured Pages --}}
-        @if (count($capturedPages) > 0)
-            <x-filament::section heading="Captured Pages Ready ({{ count($capturedPages) }})">
-                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 1rem;">
-                    @foreach ($capturedPages as $idx => $page)
-                        <div style="position: relative; overflow: hidden; border-radius: 0.5rem; border: 1px solid #d1d5db;">
-                            <img src="{{ $page['dataUrl'] }}" style="height: 8rem; width: 100%; object-fit: cover;" />
-                            <button type="button" wire:click="removeCapturedPage({{ $idx }})" style="position: absolute; right: 0.25rem; top: 0.25rem; border-radius: 0.25rem; background: #dc2626; padding: 0.125rem 0.375rem; font-size: 0.75rem; color: #fff; border: none; cursor: pointer;">×</button>
-                            <div style="padding: 0.375rem; text-align: center; font-size: 0.75rem;">Page {{ $idx + 1 }}</div>
-                        </div>
-                    @endforeach
-                </div>
-            </x-filament::section>
-        @endif
-
-        <div style="display: flex; justify-content: flex-end;">
-            <x-filament::button wire:click="saveDocuments" wire:loading.attr="disabled" size="lg" icon="heroicon-o-cloud-arrow-up">
-                Save &amp; Process Documents
-            </x-filament::button>
-        </div>
     </div>
 </x-filament-panels::page>
