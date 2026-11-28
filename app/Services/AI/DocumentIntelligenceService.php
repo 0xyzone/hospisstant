@@ -287,9 +287,7 @@ PROMPT;
             $response = Http::connectTimeout(10)
                 ->timeout(30)
                 ->withOptions([
-                    'curl' => [
-                        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-                    ],
+                    'force_ip_resolve' => 'v4',
                 ])
                 ->post(
                     "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={$apiKey}",

@@ -42,9 +42,7 @@ class GeminiOcrProvider implements OcrProviderInterface
                 $response = Http::connectTimeout(10)
                     ->timeout(35)
                     ->withOptions([
-                        'curl' => [
-                            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-                        ],
+                        'force_ip_resolve' => 'v4',
                     ])
                     ->post(
                         "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}",
