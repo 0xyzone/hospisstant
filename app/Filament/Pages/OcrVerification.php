@@ -302,10 +302,25 @@ class OcrVerification extends Page
         Notification::make()->title('OCR result rejected')->warning()->send();
     }
 
-    public function reprocess(): void
-    {
+    public function reprocess(
+        \App\Services\OCR\OcrManager $ocrManager,
+        DocumentIntelligenceService $intelligence,
+        PatientMatchingService $patientMatcher,
+        DocumentRelationshipService $relationshipService,
+    ): void {
         $doc = $this->document;
         if (! $doc) {
+            return;
+        }
+
+        if ($ocrManager->resolve()->getName() === 'manual' && filled($doc->latestOcrResult?->raw_text)) {
+            $this->applyBrowserOcr(
+                (string) $doc->latestOcrResult->raw_text,
+                $intelligence,
+                $patientMatcher,
+                $relationshipService,
+            );
+
             return;
         }
 
