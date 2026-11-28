@@ -8,6 +8,17 @@ Route::get('/', function () {
     return redirect('/admin');
 });
 
+Route::get('/download-app', function () {
+    $localApk = public_path('hospisstant.apk');
+    if (file_exists($localApk)) {
+        return response()->download($localApk, 'hospisstant.apk', [
+            'Content-Type' => 'application/vnd.android.package-archive',
+        ]);
+    }
+
+    return redirect()->away('https://github.com/0xyzone/hospisstant/releases/download/android-latest/app-release.apk');
+})->name('app.download');
+
 Route::get('/login', fn () => redirect()->route('filament.admin.auth.login'))->name('login');
 
 Route::middleware(['auth'])->group(function (): void {
