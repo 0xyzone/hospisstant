@@ -1,0 +1,262 @@
+<?php
+
+namespace App\Filament\Pages;
+
+use App\Jobs\ProcessDocumentJob;
+use App\Models\Document;
+use App\Models\DocumentCategory;
+use App\Models\Encounter;
+use App\Models\Hospital;
+use App\Models\Patient;
+use App\Services\AuditService;
+use App\Services\Document\ImageProcessingService;
+use App\Services\Nepal\BikramSambatService;
+use BackedEnum;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Collection;
+use Livewire\Attributes\Computed;
+use Livewire\WithFileUploads;
+
+class DocumentCapture extends Page
+{
+    use WithFileUploads;
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCamera;
+
+    protected static ?string $navigationLabel = 'Capture & Upload';
+
+    protected static ?int $navigationSort = 2;
+
+    protected string $view = 'filament.pages.document-capture';
+
+    public ?int $patient_id = null;
+
+    public ?int $hospital_id = null;
+
+    public ?int $encounter_id = null;
+
+    public ?int $document_category_id = null;
+
+    public string $documentTitle = '';
+
+    public ?string $document_date = null;
+
+    public string $notes = '';
+
+    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    public array $uploadedFiles = [];
+
+    /** @var array<int, array{dataUrl: string, filename: string, rotate: int, brightness: int, contrast: int, sharpen: int, grayscale: bool, enhance_bill: bool, crop: ?array}> */
+    public array $capturedPages = [];
+
+    public int $rotate = 0;
+
+    public int $brightness = 4;
+
+    public int $contrast = 12;
+
+    public int $sharpen = 10;
+
+    public bool $grayscale = false;
+
+    public bool $enhance_bill = true;
+
+    public string $patientSearch = '';
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user !== null && ($user->can('documents.upload') || $user->can('documents.capture'));
+    }
+
+    public function mount(): void
+    {
+        $this->document_date = now()->format('Y-m-d');
+        if (request()->filled('patient_id')) {
+            $this->patient_id = (int) request('patient_id');
+        }
+        if (request()->filled('encounter_id')) {
+            $this->encounter_id = (int) request('encounter_id');
+            $enc = Encounter::find($this->encounter_id);
+            if ($enc) {
+                $this->patient_id = $enc->patient_id;
+                $this->hospital_id = $enc->hospital_id;
+            }
+        }
+    }
+
+    #[Computed]
+    public function hospitals(): Collection
+    {
+        return Hospital::query()->where('is_active', true)->orderBy('name')->get();
+    }
+
+    #[Computed]
+    public function categories(): Collection
+    {
+        return DocumentCategory::query()->where('is_active', true)->orderBy('sort_order')->get();
+    }
+
+    #[Computed]
+    public function patientOptions(): Collection
+    {
+        return Patient::query()
+            ->whereNull('merged_into_patient_id')
+            ->when($this->patientSearch !== '', function ($q): void {
+                $term = trim($this->patientSearch);
+                $q->where(function ($sub) use ($term): void {
+                    $sub->where('full_name', 'like', "%{$term}%")
+                        ->orWhere('patient_code', 'like', "%{$term}%")
+                        ->orWhere('phone', 'like', "%{$term}%");
+                });
+            })
+            ->orderByDesc('id')
+            ->limit(25)
+            ->get();
+    }
+
+    #[Computed]
+    public function encounterOptions(): Collection
+    {
+        if (! $this->patient_id) {
+            return collect();
+        }
+
+        return Encounter::query()
+            ->with('hospital')
+            ->where('patient_id', $this->patient_id)
+            ->orderByDesc('visit_date')
+            ->limit(20)
+            ->get();
+    }
+
+    public function addCapturedPage(
+        string $dataUrl,
+        string $filename,
+        int $rotate = 0,
+        int $brightness = 4,
+        int $contrast = 12,
+        int $sharpen = 10,
+        bool $grayscale = false,
+        bool $enhanceBill = true,
+        ?array $crop = null
+    ): void {
+        $this->capturedPages[] = [
+            'dataUrl' => $dataUrl,
+            'filename' => $filename,
+            'rotate' => $rotate,
+            'brightness' => $brightness,
+            'contrast' => $contrast,
+            'sharpen' => $sharpen,
+            'grayscale' => $grayscale,
+            'enhance_bill' => $enhanceBill,
+            'crop' => $crop,
+        ];
+    }
+
+    public function removeCapturedPage(int $index): void
+    {
+        unset($this->capturedPages[$index]);
+        $this->capturedPages = array_values($this->capturedPages);
+    }
+
+    public function saveDocuments(ImageProcessingService $imageService): void
+    {
+        if (empty($this->capturedPages) && empty($this->uploadedFiles)) {
+            Notification::make()
+                ->title('No document captured or selected')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $createdDocuments = [];
+        $userId = auth()->id();
+
+        foreach ($this->capturedPages as $idx => $page) {
+            $doc = Document::create([
+                'patient_id' => $this->patient_id,
+                'hospital_id' => $this->hospital_id,
+                'encounter_id' => $this->encounter_id,
+                'document_category_id' => $this->document_category_id,
+                'title' => $this->documentTitle !== '' ? $this->documentTitle . (count($this->capturedPages) > 1 ? ' (Page ' . ($idx + 1) . ')' : '') : 'Captured Document ' . now()->format('Y-m-d H:i'),
+                'document_date' => $this->document_date,
+                'document_date_bs' => $this->document_date ? BikramSambatService::adToBs($this->document_date) : null,
+                'source_type' => 'camera',
+                'processing_status' => 'pending',
+                'verification_status' => 'unverified',
+                'notes' => $this->notes !== '' ? $this->notes : null,
+                'uploaded_by' => $userId,
+            ]);
+
+            $imageService->storeOriginalFromBase64($doc, $page['dataUrl'], $page['filename'], $userId);
+            AuditService::log('document.captured', $doc, null, ['source' => 'camera']);
+
+            ProcessDocumentJob::dispatch($doc->id, [
+                'rotate' => $page['rotate'],
+                'brightness' => $page['brightness'],
+                'contrast' => $page['contrast'],
+                'sharpen' => $page['sharpen'],
+                'grayscale' => $page['grayscale'],
+                'enhance_bill' => $page['enhance_bill'],
+                'crop' => $page['crop'],
+            ]);
+
+            $createdDocuments[] = $doc;
+        }
+
+        foreach ($this->uploadedFiles as $file) {
+            $mime = $file->getMimeType() ?? '';
+            $sourceType = str_contains($mime, 'pdf') ? 'pdf' : (count($this->uploadedFiles) > 1 ? 'batch' : 'upload');
+
+            $doc = Document::create([
+                'patient_id' => $this->patient_id,
+                'hospital_id' => $this->hospital_id,
+                'encounter_id' => $this->encounter_id,
+                'document_category_id' => $this->document_category_id,
+                'title' => $this->documentTitle !== '' ? $this->documentTitle : pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME),
+                'document_date' => $this->document_date,
+                'document_date_bs' => $this->document_date ? BikramSambatService::adToBs($this->document_date) : null,
+                'source_type' => $sourceType,
+                'processing_status' => 'pending',
+                'verification_status' => 'unverified',
+                'notes' => $this->notes !== '' ? $this->notes : null,
+                'uploaded_by' => $userId,
+            ]);
+
+            $imageService->storeOriginal($doc, $file, $userId);
+            AuditService::log('document.uploaded', $doc, null, ['filename' => $file->getClientOriginalName()]);
+
+            ProcessDocumentJob::dispatch($doc->id, [
+                'rotate' => $this->rotate,
+                'brightness' => $this->brightness,
+                'contrast' => $this->contrast,
+                'sharpen' => $this->sharpen,
+                'grayscale' => $this->grayscale,
+                'enhance_bill' => $this->enhance_bill,
+            ]);
+
+            $createdDocuments[] = $doc;
+        }
+
+        $this->capturedPages = [];
+        $this->uploadedFiles = [];
+        $this->documentTitle = '';
+        $this->notes = '';
+
+        $firstDoc = $createdDocuments[0] ?? null;
+
+        Notification::make()
+            ->title(count($createdDocuments) . ' document(s) saved & queued for OCR')
+            ->success()
+            ->send();
+
+        if ($firstDoc) {
+            $this->redirect(route('filament.admin.pages.ocr-verification', ['document' => $firstDoc->id]));
+        }
+    }
+}

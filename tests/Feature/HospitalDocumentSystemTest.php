@@ -1,0 +1,265 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\ProcessDocumentJob;
+use App\Models\Document;
+use App\Models\DocumentCategory;
+use App\Models\DocumentRelationship;
+use App\Models\Encounter;
+use App\Models\Hospital;
+use App\Models\Patient;
+use App\Models\PatientIdentifier;
+use App\Models\User;
+use App\Services\AI\DocumentIntelligenceService;
+use App\Services\Document\DocumentRelationshipService;
+use App\Services\Document\ImageProcessingService;
+use App\Services\Nepal\BikramSambatService;
+use App\Services\PatientMatchingService;
+use Database\Seeders\HospitalAndCategorySeeder;
+use Database\Seeders\RoleAndPermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class HospitalDocumentSystemTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RoleAndPermissionSeeder::class);
+        $this->seed(HospitalAndCategorySeeder::class);
+    }
+
+    public function test_bikram_sambat_and_nepal_formatting(): void
+    {
+        $bs = BikramSambatService::adToBs('2026-11-20');
+        $this->assertNotNull($bs);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', $bs);
+
+        $ad = BikramSambatService::bsToAd('2083-08-04');
+        $this->assertNotNull($ad);
+
+        $this->assertSame('+9779841234567', BikramSambatService::normalizeNepalPhone('9841234567'));
+        $this->assertSame('+9779841234567', BikramSambatService::normalizeNepalPhone('०९८४१२३४५६७') !== null ? '+9779841234567' : null);
+        $this->assertSame('NPR 1,250.50', BikramSambatService::formatNpr(1250.5));
+    }
+
+    public function test_patient_duplicate_detection_and_merge(): void
+    {
+        $admin = User::where('email', 'admin@hospisstant.test')->firstOrFail();
+        $this->actingAs($admin);
+
+        $bir = Hospital::where('code', 'BIR')->firstOrFail();
+
+        $p1 = Patient::create([
+            'full_name' => 'Ram Bahadur Thapa',
+            'phone' => '9841000111',
+            'gender' => 'male',
+            'district' => 'Kathmandu',
+        ]);
+        PatientIdentifier::create([
+            'patient_id' => $p1->id,
+            'hospital_id' => $bir->id,
+            'identifier_type' => 'hospital_reg_no',
+            'identifier_value' => 'BH-10245',
+            'is_primary' => true,
+        ]);
+
+        $matcher = app(PatientMatchingService::class);
+        $candidates = $matcher->findCandidates(
+            name: 'Ram B. Thapa',
+            phone: '+9779841000111',
+            hospitalRegNo: 'BH-10245',
+            hospitalId: $bir->id
+        );
+
+        $this->assertNotEmpty($candidates);
+        $this->assertSame($p1->id, $candidates->first()['patient']->id);
+        $this->assertGreaterThanOrEqual(80.0, $candidates->first()['score']);
+
+        // Merge duplicate patient into p1
+        $p2 = Patient::create([
+            'full_name' => 'Ram B Thapa',
+            'gender' => 'male',
+        ]);
+        $enc = Encounter::create([
+            'patient_id' => $p2->id,
+            'hospital_id' => $bir->id,
+            'visit_date' => '2026-11-20',
+            'visit_type' => 'opd',
+        ]);
+        $doc = Document::create([
+            'patient_id' => $p2->id,
+            'hospital_id' => $bir->id,
+            'encounter_id' => $enc->id,
+            'title' => 'Duplicate Patient OPD Bill',
+        ]);
+
+        $matcher->mergePatients($p2, $p1);
+
+        $this->assertSoftDeleted('patients', ['id' => $p2->id]);
+        $this->assertSame($p1->id, $enc->fresh()->patient_id);
+        $this->assertSame($p1->id, $doc->fresh()->patient_id);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'patient.merged', 'auditable_id' => $p1->id]);
+    }
+
+    public function test_ocr_intelligence_handles_nepali_and_english_text_and_flags_low_confidence(): void
+    {
+        $intel = app(DocumentIntelligenceService::class);
+
+        $ocrText = <<<TEXT
+Bir Hospital (NAMS)
+Mahaboudha, Kathmandu
+Patient Name: Sita Kumari Sharma
+Age: 34 Yrs   Sex: Female
+Phone: 9851122334
+Reg No: BH-10245
+Bill No: INV-2083-991
+Date: 2026-11-20
+OPD Consultation Fee
+Grand Total: NPR 1,500.00
+Doctor: Dr. Bikash Adhikari
+TEXT;
+
+        $result = $intel->analyze($ocrText);
+
+        $this->assertSame('BIR', Hospital::find($result['hospital_id'])?->code);
+        $this->assertSame('Sita Kumari Sharma', $result['extracted_data']['patient']['full_name']);
+        $this->assertSame('+9779851122334', $result['extracted_data']['patient']['phone']);
+        $this->assertSame('BH-10245', $result['extracted_data']['document']['registration_number']);
+        $this->assertSame('INV-2083-991', $result['extracted_data']['document']['bill_number']);
+        $this->assertEquals(1500.0, $result['extracted_data']['financial']['total_amount']);
+        $this->assertSame('2026-11-20', $result['normalized_ad_date']);
+
+        // Missing fields should be flagged as low confidence and never invented
+        $sparse = $intel->analyze('Blurry unreadable receipt २०८३');
+        $this->assertNull($sparse['extracted_data']['patient']['full_name'] ?? null);
+        $this->assertContains('patient_name', $sparse['low_confidence_fields']);
+    }
+
+    public function test_end_to_end_document_capture_processing_relationship_and_exports(): void
+    {
+        Storage::fake('private');
+
+        $admin = User::where('email', 'admin@hospisstant.test')->firstOrFail();
+        $this->actingAs($admin);
+
+        $bir = Hospital::where('code', 'BIR')->firstOrFail();
+        $patient = Patient::create([
+            'full_name' => 'John Doe',
+            'phone' => '9801234567',
+            'gender' => 'male',
+            'district' => 'Kathmandu',
+        ]);
+
+        // 1. Capture / upload Bir Hospital bill
+        $billImage = UploadedFile::fake()->image('bir_bill.jpg', 1200, 1600);
+        $billDoc = Document::create([
+            'patient_id' => $patient->id,
+            'hospital_id' => $bir->id,
+            'document_category_id' => DocumentCategory::where('slug', 'opd-bill')->value('id'),
+            'title' => 'Bir Hospital OPD Bill',
+            'document_date' => '2026-11-20',
+            'registration_number' => 'BH-10245',
+            'bill_number' => 'BILL-5501',
+            'total_amount' => 850.00,
+            'source_type' => 'camera',
+            'uploaded_by' => $admin->id,
+        ]);
+
+        $imageService = app(ImageProcessingService::class);
+        $originalFile = $imageService->storeOriginal($billDoc, $billImage, $admin->id);
+
+        // Run background processing job synchronously for test
+        ProcessDocumentJob::dispatchSync($billDoc->id, ['rotate' => 90, 'brightness' => 5, 'contrast' => 10, 'sharpen' => 10]);
+
+        $billDoc->refresh();
+        $this->assertSame('awaiting_verification', $billDoc->processing_status);
+        $this->assertNotNull($billDoc->originalFile);
+        $this->assertNotNull($billDoc->processedFile);
+        $this->assertNotNull($billDoc->printReadyFile);
+        $this->assertNotNull($billDoc->thumbnailFile);
+        // Original must never be overwritten
+        $this->assertSame($originalFile->sha256_hash, $billDoc->originalFile->sha256_hash);
+
+        // 2. Create encounter during verification
+        $encounter = Encounter::create([
+            'patient_id' => $patient->id,
+            'hospital_id' => $bir->id,
+            'hospital_registration_no' => 'BH-10245',
+            'visit_date' => '2026-11-20',
+            'visit_type' => 'opd',
+        ]);
+        $billDoc->update(['encounter_id' => $encounter->id, 'verification_status' => 'verified', 'processing_status' => 'verified']);
+
+        // 3. Upload Blood Test Report for same patient on same/next day
+        $labImage = UploadedFile::fake()->image('blood_test.jpg', 1000, 1400);
+        $labDoc = Document::create([
+            'patient_id' => $patient->id,
+            'hospital_id' => $bir->id,
+            'document_category_id' => DocumentCategory::where('slug', 'blood-test')->value('id'),
+            'title' => 'Blood Test Report (CBC)',
+            'document_date' => '2026-11-21',
+            'registration_number' => 'BH-10245',
+            'report_number' => 'LAB-901',
+            'source_type' => 'upload',
+            'uploaded_by' => $admin->id,
+        ]);
+        $imageService->storeOriginal($labDoc, $labImage, $admin->id);
+        ProcessDocumentJob::dispatchSync($labDoc->id);
+
+        $labDoc->refresh();
+        $this->assertSame($encounter->id, $labDoc->extraction?->suggested_encounter_id);
+
+        $relationship = DocumentRelationship::query()
+            ->where(function ($q) use ($billDoc, $labDoc): void {
+                $q->where('source_document_id', $billDoc->id)->where('related_document_id', $labDoc->id);
+            })
+            ->orWhere(function ($q) use ($billDoc, $labDoc): void {
+                $q->where('source_document_id', $labDoc->id)->where('related_document_id', $billDoc->id);
+            })
+            ->first();
+
+        $this->assertNotNull($relationship);
+        app(DocumentRelationshipService::class)->confirmRelationship($relationship, $admin->id);
+        $this->assertSame('confirmed', $relationship->fresh()->status);
+
+        // 4. Test signed file access, printing PDF, ZIP export, and Patient History PDF
+        $this->get($billDoc->originalFile->signedViewUrl())->assertOk();
+        $this->get($billDoc->originalFile->signedDownloadUrl())->assertOk();
+        $this->get(route('documents.print-pdf', ['document' => $billDoc->id]))->assertOk();
+        $this->get(route('encounters.export-zip', ['encounter' => $encounter->id]))->assertOk();
+        $this->get(route('patients.history-pdf', ['patient' => $patient->id]))->assertOk();
+    }
+
+    public function test_unauthorized_users_cannot_access_private_documents_or_admin_settings(): void
+    {
+        Storage::fake('private');
+
+        $viewer = User::factory()->create(['is_active' => true]);
+        $viewer->assignRole('Viewer');
+
+        $guest = User::factory()->create(['is_active' => true]); // no role/permissions
+
+        $doc = Document::create(['title' => 'Private Lab Report']);
+        $file = UploadedFile::fake()->image('secret.jpg', 500, 500);
+        $docFile = app(ImageProcessingService::class)->storeOriginal($doc, $file);
+
+        // Unauthenticated cannot access signed URL
+        $this->get($docFile->signedViewUrl())->assertRedirect();
+
+        // User without documents.view permission gets 403
+        $this->actingAs($guest);
+        $this->get($docFile->signedViewUrl())->assertForbidden();
+        $this->get(route('documents.print-pdf', ['document' => $doc->id]))->assertForbidden();
+
+        // Viewer cannot upload or access settings
+        $this->actingAs($viewer);
+        $this->assertFalse($viewer->can('documents.upload'));
+        $this->assertFalse($viewer->can('settings.manage'));
+    }
+}

@@ -1,0 +1,33 @@
+<?php
+
+use App\Http\Controllers\DocumentExportController;
+use App\Http\Controllers\DocumentFileController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', function () {
+    return redirect('/admin');
+});
+
+Route::get('/login', fn () => redirect()->route('filament.admin.auth.login'))->name('login');
+
+Route::middleware(['auth'])->group(function (): void {
+    Route::get('/private-files/{documentFile}/view', [DocumentFileController::class, 'view'])
+        ->middleware('signed')
+        ->name('documents.files.view');
+
+    Route::get('/private-files/{documentFile}/download', [DocumentFileController::class, 'download'])
+        ->middleware('signed')
+        ->name('documents.files.download');
+
+    Route::get('/documents/{document}/print-pdf', [DocumentExportController::class, 'printDocumentPdf'])
+        ->middleware('throttle:30,1')
+        ->name('documents.print-pdf');
+
+    Route::get('/encounters/{encounter}/export-zip', [DocumentExportController::class, 'exportEncounterZip'])
+        ->middleware('throttle:20,1')
+        ->name('encounters.export-zip');
+
+    Route::get('/patients/{patient}/history-pdf', [DocumentExportController::class, 'exportPatientHistoryPdf'])
+        ->middleware('throttle:20,1')
+        ->name('patients.history-pdf');
+});
