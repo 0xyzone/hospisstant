@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -16,6 +18,7 @@ import { BarcodeScanningResult, CameraView, useCameraPermissions } from 'expo-ca
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
+import { AppUpdateInfo, checkForAppUpdate, LOCAL_APP_VERSION } from './src/services/appUpdater';
 import { recognizeStickerViaServer } from './src/services/geminiStickerOcr';
 import { checkLabReportStatus } from './src/services/reportChecker';
 import {
@@ -42,6 +45,8 @@ function LabScannerScreen() {
   const [statusMessage, setStatusMessage] = useState('Align the lab sticker inside the frame');
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const barcodeLockRef = useRef<{ code: string | null; count: number; lastSeenAt: number; locked: boolean }>({
     code: null,
@@ -54,8 +59,21 @@ function LabScannerScreen() {
     (async () => {
       const savedHos = await SecureStore.getItemAsync(STORAGE_LAST_HOS_NO);
       if (savedHos) setHosNo(savedHos);
+      const info = await checkForAppUpdate();
+      if (info?.hasUpdate) setUpdateInfo(info);
     })();
   }, []);
+
+  const handleManualUpdateCheck = async () => {
+    setCheckingUpdate(true);
+    const info = await checkForAppUpdate();
+    setCheckingUpdate(false);
+    if (info?.hasUpdate) {
+      setUpdateInfo(info);
+    } else {
+      Alert.alert('Up to Date', `You are running the latest version (v${LOCAL_APP_VERSION}).`);
+    }
+  };
 
   const resetScan = () => {
     barcodeLockRef.current = { code: null, count: 0, lastSeenAt: 0, locked: false };
@@ -223,11 +241,32 @@ function LabScannerScreen() {
                 <Text style={styles.subtitle}>Lab Report Quick Scanner</Text>
               </View>
             </View>
-            <View style={styles.hospitalPill}>
-              <View style={styles.hospitalDot} />
-              <Text style={styles.hospitalPillText}>{selectedHospital.id}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity style={styles.updatePill} onPress={handleManualUpdateCheck} disabled={checkingUpdate}>
+                <Text style={styles.updatePillText}>{checkingUpdate ? '...' : `v${LOCAL_APP_VERSION}`}</Text>
+              </TouchableOpacity>
+              <View style={styles.hospitalPill}>
+                <View style={styles.hospitalDot} />
+                <Text style={styles.hospitalPillText}>{selectedHospital.id}</Text>
+              </View>
             </View>
           </View>
+
+          {/* In-App Update Available Banner */}
+          {updateInfo?.hasUpdate && (
+            <View style={styles.updateBanner}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.updateBannerTitle}>Update Available (v{updateInfo.latestVersion})</Text>
+                <Text style={styles.updateBannerText}>{updateInfo.releaseNotes}</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.updateNowBtn}
+                onPress={() => Linking.openURL(updateInfo.downloadUrl)}
+              >
+                <Text style={styles.updateNowBtnText}>Update</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Scanner Card */}
           {!permission.granted ? (
@@ -416,6 +455,13 @@ const styles = StyleSheet.create({
   hospitalPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#1e293b', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: '#334155' },
   hospitalDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#10b981' },
   hospitalPillText: { color: '#e2e8f0', fontSize: 12, fontWeight: '700' },
+  updatePill: { backgroundColor: '#1e293b', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: '#334155' },
+  updatePillText: { color: '#94a3b8', fontSize: 11, fontWeight: '600' },
+  updateBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: 'rgba(2, 132, 199, 0.14)', borderColor: 'rgba(56, 189, 248, 0.45)', borderWidth: 1, borderRadius: 14, padding: 12 },
+  updateBannerTitle: { color: '#38bdf8', fontSize: 13, fontWeight: '700' },
+  updateBannerText: { color: '#cbd5e1', fontSize: 11, marginTop: 2 },
+  updateNowBtn: { backgroundColor: '#0284c7', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
+  updateNowBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
   cameraCard: { backgroundColor: '#111827', borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: '#1e293b' },
   camera: { width: '100%', height: 270, justifyContent: 'center', alignItems: 'center', position: 'relative' },
   torchPill: { position: 'absolute', top: 12, right: 12, backgroundColor: 'rgba(15, 23, 42, 0.78)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.3)', zIndex: 5 },

@@ -423,6 +423,18 @@ TEXT;
             ]);
     }
 
+    public function test_mobile_version_endpoint_returns_latest_apk_metadata(): void
+    {
+        $this->getJson('/api/mobile/version')
+            ->assertOk()
+            ->assertJsonStructure([
+                'version',
+                'version_code',
+                'download_url',
+                'release_notes',
+            ]);
+    }
+
     public function test_gemini_ocr_provider_transcribes_document_image(): void
     {
         \App\Models\SystemSetting::setValue('ocr.gemini_api_key', 'test-gemini-key', 'ocr', true);

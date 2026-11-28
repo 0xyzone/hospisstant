@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\MobileStickerOcrController;
+use App\Http\Controllers\Api\MobileVersionController;
 use App\Http\Controllers\DocumentExportController;
 use App\Http\Controllers\DocumentFileController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -22,6 +23,10 @@ Route::get('/download-app', function () {
 })->name('app.download');
 
 Route::get('/login', fn () => redirect()->route('filament.admin.auth.login'))->name('login');
+
+Route::get('/api/mobile/version', MobileVersionController::class)
+    ->middleware('throttle:60,1')
+    ->name('api.mobile.version');
 
 Route::post('/api/mobile/ocr-sticker', MobileStickerOcrController::class)
     ->withoutMiddleware([PreventRequestForgery::class])
