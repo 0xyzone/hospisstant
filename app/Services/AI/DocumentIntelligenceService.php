@@ -81,7 +81,7 @@ final class DocumentIntelligenceService
         $lower = mb_strtolower($text);
         $categories = DocumentCategory::query()->where('is_active', true)->get();
 
-        $isBillingReceipt = (bool) preg_match('/\b(advance\s+receipt|receipt\s*no|sub\s*total|due\s*amount|paid\s*amount|grand\s*total|item\s*code)\b/i', $text);
+        $isBillingReceipt = (bool) preg_match('/\b(advance\s+receipt|receipt\s*no|invoice\s*no|invoice|sub\s*total|due\s*amount|paid\s*amount|grand\s*total|item\s*code|rate\s+qty\s+amount)\b/i', $text);
 
         $bestCategory = null;
         $bestScore = 0.0;
@@ -172,7 +172,7 @@ final class DocumentIntelligenceService
         $billPattern = $hospital?->ocr_profile['bill_regex'] ?? null;
         $billPatterns = array_filter([
             is_string($billPattern) ? $billPattern : null,
-            '/(?:Bill\s*No\.?|Invoice\s*No\.?)\s*[:\-]\s*([A-Z0-9\-\/]{2,30})/i',
+            '/(?:Bill\s*No\.?|Invoice\s*No\.?|Inv\.?\s*No\.?)\s*[:\-]\s*([A-Z0-9\-\/]{2,30})/i',
         ]);
         $billNo = $this->matchFirst($normalized, $billPatterns);
         $receiptNo = $this->matchFirst($normalized, ['/(?:Receipt\s*No\.?|Rec\.?\s*No\.?)\s*[:\-]\s*([A-Z0-9\-\/]{2,30})/i']);
@@ -183,7 +183,7 @@ final class DocumentIntelligenceService
         // Extract AD or BS date cleanly even when followed by "-19:52:56" or "AD" / "BS"
         $dateText = $this->matchFirst($normalized, [
             '/(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})\s*AD/i',
-            '/(?:Rec\.?\s*Date|Visit\s*Date|Bill\s*Date|Report\s*Date|Date|मिति)\s*[:\-]?\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})/iu',
+            '/(?:Inv\.?\s*Date|Rec\.?\s*Date|Visit\s*Date|Bill\s*Date|Report\s*Date|Date|मिति)\s*[:\-]?\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})/iu',
             '/(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})/',
         ]);
         [$adDate, $bsDate] = $this->parseDatePair($dateText);

@@ -96,6 +96,11 @@
                                 <span x-text="runningBrowserOcr ? 'Running OCR...' : 'Run Browser OCR'"></span>
                             </button>
                         </div>
+                        @if ($doc->latestOcrResult?->status === 'failed' && $doc->latestOcrResult?->error_message)
+                            <div style="margin-bottom: 0.5rem; border-radius: 0.5rem; background: rgba(220, 38, 38, 0.12); border: 1px solid rgba(220, 38, 38, 0.35); padding: 0.5rem 0.75rem; font-size: 0.75rem; color: #f87171;">
+                                {{ $doc->latestOcrResult->error_message }}
+                            </div>
+                        @endif
                         <pre class="hosp-pre">{{ $doc->latestOcrResult?->raw_text ?: 'No OCR text extracted yet.' }}</pre>
                     </div>
                 </div>

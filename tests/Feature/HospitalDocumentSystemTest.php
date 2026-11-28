@@ -186,6 +186,28 @@ TEXT;
         $this->assertEquals(960.0, $result['extracted_data']['financial']['total_amount']);
         $this->assertSame('2026-11-27', $result['normalized_ad_date']);
         $this->assertSame('billing', DocumentCategory::find($result['category_id'])?->parent_group);
+
+        // Also test Bir Hospital Invoice format (CS83/84-0382868)
+        $invoiceText = <<<TEXT
+BIR HOSPITAL
+Invoice No. : CS83/84-0382868
+Inv. Date : 2083/08/12-19:26:22
+Dept. : Dr. HOSPITAL
+IP No. : 280043
+Hos. No. : 82167118
+Name : NABIN LAL SHRESTHA
+Age/Gender : 58 Y/M
+1 CROSSMATCH PER UNIT BB13 100.00 2 200.00
+Sub Total : 200.00
+Discount : 00.00
+TOTAL : 200.00
+2026/11/28 AD - 2083/08/12 BS 19:26:23
+TEXT;
+        $invResult = $intel->analyze($invoiceText);
+        $this->assertSame('CS83/84-0382868', $invResult['extracted_data']['document']['bill_number']);
+        $this->assertEquals(200.0, $invResult['extracted_data']['financial']['total_amount']);
+        $this->assertSame('2026-11-28', $invResult['normalized_ad_date']);
+        $this->assertSame('billing', DocumentCategory::find($invResult['category_id'])?->parent_group);
     }
 
     public function test_end_to_end_document_capture_processing_relationship_and_exports(): void

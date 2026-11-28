@@ -6,6 +6,12 @@
             cameraActive: false,
             cameraError: null,
             previewDataUrl: null,
+            adjustedPreviewUrl: null,
+            autoCapture: true,
+            autoCaptureStatus: '',
+            autoTimer: null,
+            prevSample: null,
+            steadyCount: 0,
             ocrRunning: false,
             ocrStatusText: '',
             serverOcr: @js($serverOcrConfigured),
@@ -92,6 +98,9 @@
 
             async startCamera() {
                 this.cameraError = null;
+                this.autoCaptureStatus = '';
+                this.prevSample = null;
+                this.steadyCount = 0;
                 try {
                     this.stream = await navigator.mediaDevices.getUserMedia({
                         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -99,17 +108,81 @@
                     });
                     this.$refs.video.srcObject = this.stream;
                     this.cameraActive = true;
+                    this.startAutoCaptureLoop();
                 } catch (e) {
                     this.cameraError = 'Camera unavailable or permission denied. Use Upload Files or grant camera access.';
                 }
             },
 
+            startAutoCaptureLoop() {
+                if (this.autoTimer) clearInterval(this.autoTimer);
+                const sampleCanvas = document.createElement('canvas');
+                sampleCanvas.width = 120;
+                sampleCanvas.height = 90;
+                const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+
+                this.autoTimer = setInterval(() => {
+                    if (!this.cameraActive || this.previewDataUrl || !this.autoCapture) {
+                        this.autoCaptureStatus = '';
+                        this.steadyCount = 0;
+                        return;
+                    }
+                    const video = this.$refs.video;
+                    if (!video || video.readyState < 2 || !video.videoWidth) return;
+
+                    sCtx.drawImage(video, 0, 0, 120, 90);
+                    const data = sCtx.getImageData(0, 0, 120, 90).data;
+                    const gray = new Uint8Array(120 * 90);
+                    let edgeSum = 0;
+                    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+                        gray[p] = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) | 0;
+                        if (p > 0 && p % 120 !== 0) {
+                            edgeSum += Math.abs(gray[p] - gray[p - 1]);
+                        }
+                    }
+
+                    const avgEdge = edgeSum / (120 * 90);
+                    if (avgEdge < 6.5) {
+                        this.steadyCount = 0;
+                        this.prevSample = gray;
+                        this.autoCaptureStatus = 'Show document clearly in frame...';
+                        return;
+                    }
+
+                    if (this.prevSample) {
+                        let diffSum = 0;
+                        for (let p = 0; p < gray.length; p++) {
+                            diffSum += Math.abs(gray[p] - this.prevSample[p]);
+                        }
+                        const avgDiff = diffSum / gray.length;
+                        if (avgDiff < 8.5) {
+                            this.steadyCount++;
+                            this.autoCaptureStatus = this.steadyCount >= 2 ? 'Capturing...' : 'Hold steady...';
+                            if (this.steadyCount >= 2) {
+                                this.steadyCount = 0;
+                                this.autoCaptureStatus = '';
+                                this.captureFrame();
+                            }
+                        } else {
+                            this.steadyCount = 0;
+                            this.autoCaptureStatus = 'Hold steady to auto-capture...';
+                        }
+                    }
+                    this.prevSample = gray;
+                }, 550);
+            },
+
             stopCamera() {
+                if (this.autoTimer) {
+                    clearInterval(this.autoTimer);
+                    this.autoTimer = null;
+                }
                 if (this.stream) {
                     this.stream.getTracks().forEach(t => t.stop());
                     this.stream = null;
                 }
                 this.cameraActive = false;
+                this.autoCaptureStatus = '';
             },
 
             captureFrame() {
@@ -121,10 +194,61 @@
                 const ctx = canvas.getContext('2d');
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
                 this.previewDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+                this.renderAdjustedPreview();
             },
 
             retake() {
                 this.previewDataUrl = null;
+                this.adjustedPreviewUrl = null;
+                this.steadyCount = 0;
+                this.prevSample = null;
+            },
+
+            renderAdjustedPreview() {
+                if (!this.previewDataUrl) return;
+                const img = new Image();
+                img.onload = () => {
+                    const rot = Number(this.rotate) || 0;
+                    const rad = (rot * Math.PI) / 180;
+                    const swap = Math.abs(rot % 180) === 90;
+
+                    const w = img.width;
+                    const h = img.height;
+                    const rotW = swap ? h : w;
+                    const rotH = swap ? w : h;
+
+                    const sx = this.cropEnabled ? Math.round(rotW * (Number(this.cropX) / 100)) : 0;
+                    const sy = this.cropEnabled ? Math.round(rotH * (Number(this.cropY) / 100)) : 0;
+                    const sw = this.cropEnabled ? Math.max(20, Math.round(rotW * (Number(this.cropW) / 100))) : rotW;
+                    const sh = this.cropEnabled ? Math.max(20, Math.round(rotH * (Number(this.cropH) / 100))) : rotH;
+
+                    const tmp = document.createElement('canvas');
+                    tmp.width = rotW;
+                    tmp.height = rotH;
+                    const tCtx = tmp.getContext('2d');
+                    tCtx.translate(rotW / 2, rotH / 2);
+                    tCtx.rotate(rad);
+                    tCtx.drawImage(img, -w / 2, -h / 2);
+
+                    const out = document.createElement('canvas');
+                    out.width = sw;
+                    out.height = sh;
+                    const oCtx = out.getContext('2d');
+                    const b = 100 + Number(this.brightness || 0);
+                    const c = 100 + Number(this.contrast || 0);
+                    const g = this.grayscale ? 'grayscale(100%)' : '';
+                    oCtx.filter = `brightness(${b}%) contrast(${c}%) ${g}`;
+                    oCtx.drawImage(tmp, sx, sy, sw, sh, 0, 0, sw, sh);
+
+                    this.adjustedPreviewUrl = out.toDataURL('image/jpeg', 0.92);
+                };
+                img.src = this.previewDataUrl;
+            },
+
+            init() {
+                ['rotate', 'brightness', 'contrast', 'sharpen', 'grayscale', 'cropEnabled', 'cropX', 'cropY', 'cropW', 'cropH'].forEach((prop) => {
+                    this.$watch(prop, () => this.renderAdjustedPreview());
+                });
             },
 
             async prepareImageForOcr(dataUrl, rotateDeg) {
@@ -268,12 +392,7 @@
 
                     <template x-if="previewDataUrl">
                         <div style="position: relative; display: flex; max-height: 62vh; width: 100%; align-items: center; justify-content: center; overflow: hidden;">
-                            <img :src="previewDataUrl" :style="filterStyle" style="max-height: 60vh; object-fit: contain; transition: transform 0.2s;" />
-                            <div
-                                x-show="cropEnabled"
-                                :style="`left:${cropX}%; top:${cropY}%; width:${cropW}%; height:${cropH}%;`"
-                                style="pointer-events: none; position: absolute; border: 2px solid #fbbf24; background: rgba(251,191,36,0.1);"
-                            ></div>
+                            <img :src="adjustedPreviewUrl || previewDataUrl" style="max-height: 60vh; max-width: 100%; object-fit: contain;" />
                         </div>
                     </template>
 
@@ -289,6 +408,10 @@
                     <button type="button" x-show="cameraActive && !previewDataUrl" @click="captureFrame()" class="hosp-btn hosp-btn-success">
                         Capture Page
                     </button>
+                    <label x-show="cameraActive && !previewDataUrl" style="display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; color: #d4d4d8; cursor: pointer;">
+                        <input type="checkbox" x-model="autoCapture" />
+                        Auto-Capture
+                    </label>
                     <button type="button" x-show="cameraActive && !previewDataUrl" @click="stopCamera()" class="hosp-btn hosp-btn-secondary hosp-btn-sm">
                         Stop
                     </button>
@@ -302,6 +425,7 @@
                         <span x-text="showEnhancements ? 'Hide Adjustments' : 'Adjust / Crop'"></span>
                     </button>
                 </div>
+                <div x-show="autoCaptureStatus !== '' && !previewDataUrl" style="margin-top: 0.375rem; text-align: center; font-size: 0.75rem; color: #38bdf8;" x-text="autoCaptureStatus"></div>
                 <div x-show="ocrStatusText !== ''" style="margin-top: 0.5rem; text-align: center; font-size: 0.75rem; color: #34d399;" x-text="ocrStatusText"></div>
             </div>
 
