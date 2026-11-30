@@ -2,14 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -29,6 +30,27 @@ import {
 
 const STORAGE_LAST_HOS_NO = 'hosp_last_hos_no';
 
+const TOKENS = {
+  bg: '#0B1120',
+  surface: '#111A2E',
+  surfaceElevated: '#17233B',
+  surfaceInput: '#0F172A',
+  border: '#1E293B',
+  borderAccent: '#164E63',
+  primary: '#0891B2',
+  primaryLight: '#22D3EE',
+  accent: '#059669',
+  accentLight: '#10B981',
+  text: '#F8FAFC',
+  textSecondary: '#CBD5E1',
+  textMuted: '#94A3B8',
+  textPlaceholder: '#64748B',
+  amber: '#D97706',
+  amberLight: '#FBBF24',
+  danger: '#DC2626',
+  dangerLight: '#F87171',
+};
+
 function LabScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView | null>(null);
@@ -38,11 +60,12 @@ function LabScannerScreen() {
   const [patientName, setPatientName] = useState('');
   const [labNo, setLabNo] = useState('');
   const [bsYear, setBsYear] = useState(String(getApproxCurrentBsYear()));
+  const [focusedField, setFocusedField] = useState<'hosNo' | 'labNo' | 'bsYear' | null>(null);
 
   const [scannerOpen, setScannerOpen] = useState(true);
   const [torch, setTorch] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('Align the lab sticker inside the frame');
+  const [statusMessage, setStatusMessage] = useState('Align lab sticker inside frame');
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
@@ -79,7 +102,7 @@ function LabScannerScreen() {
     barcodeLockRef.current = { code: null, count: 0, lastSeenAt: 0, locked: false };
     setPendingNotice(null);
     setErrorMessage(null);
-    setStatusMessage('Align the lab sticker inside the frame');
+    setStatusMessage('Align lab sticker inside frame');
     setScannerOpen(true);
   };
 
@@ -235,7 +258,7 @@ function LabScannerScreen() {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#38bdf8" />
+          <ActivityIndicator size="large" color={TOKENS.primaryLight} />
         </View>
       </SafeAreaView>
     );
@@ -245,22 +268,31 @@ function LabScannerScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar style="light" />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          {/* Header */}
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Clinical Header */}
           <View style={styles.header}>
             <View style={styles.brandRow}>
-              <View style={styles.logoBadge}>
-                <Text style={styles.logoText}>H</Text>
-              </View>
+              <Image source={require('./assets/icon.png')} style={styles.logoImage} />
               <View>
                 <Text style={styles.title}>Hospisstant</Text>
                 <Text style={styles.subtitle}>Lab Report Quick Scanner</Text>
               </View>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <TouchableOpacity style={styles.updatePill} onPress={handleManualUpdateCheck} disabled={checkingUpdate}>
+            <View style={styles.headerActions}>
+              <Pressable
+                style={({ pressed }) => [styles.updatePill, pressed && styles.pressedSoft]}
+                onPress={handleManualUpdateCheck}
+                disabled={checkingUpdate}
+                accessibilityRole="button"
+                accessibilityLabel="Check for app updates"
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+              >
                 <Text style={styles.updatePillText}>{checkingUpdate ? '...' : `v${LOCAL_APP_VERSION}`}</Text>
-              </TouchableOpacity>
+              </Pressable>
               <View style={styles.hospitalPill}>
                 <View style={styles.hospitalDot} />
                 <Text style={styles.hospitalPillText}>{selectedHospital.id}</Text>
@@ -275,12 +307,14 @@ function LabScannerScreen() {
                 <Text style={styles.updateBannerTitle}>Update Available (v{updateInfo.latestVersion})</Text>
                 <Text style={styles.updateBannerText}>{updateInfo.releaseNotes}</Text>
               </View>
-              <TouchableOpacity
-                style={styles.updateNowBtn}
+              <Pressable
+                style={({ pressed }) => [styles.updateNowBtn, pressed && styles.pressedBtn]}
                 onPress={() => Linking.openURL(updateInfo.downloadUrl)}
+                accessibilityRole="button"
+                accessibilityLabel={`Download update version ${updateInfo.latestVersion}`}
               >
                 <Text style={styles.updateNowBtnText}>Update</Text>
-              </TouchableOpacity>
+              </Pressable>
             </View>
           )}
 
@@ -289,11 +323,16 @@ function LabScannerScreen() {
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Camera Permission Required</Text>
               <Text style={styles.muted}>
-                Allow camera access to scan Bir Hospital lab sticker barcodes and extract Hospital No. automatically.
+                Allow camera access to scan Bir Hospital lab sticker barcodes and extract Username automatically.
               </Text>
-              <TouchableOpacity style={styles.primaryBtn} onPress={requestPermission}>
+              <Pressable
+                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressedBtn]}
+                onPress={requestPermission}
+                accessibilityRole="button"
+                accessibilityLabel="Enable Camera"
+              >
                 <Text style={styles.primaryBtnText}>Enable Camera</Text>
-              </TouchableOpacity>
+              </Pressable>
             </View>
           ) : scannerOpen ? (
             <View style={styles.cameraCard}>
@@ -308,24 +347,44 @@ function LabScannerScreen() {
                 onBarcodeScanned={handleBarcodeScanned}
               >
                 {/* Floating Close & Torch Pills */}
-                <TouchableOpacity style={styles.closeCameraPill} onPress={() => setScannerOpen(false)}>
-                  <Text style={styles.torchPillText}>Close</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.torchPill} onPress={() => setTorch((t) => !t)}>
-                  <Text style={styles.torchPillText}>{torch ? 'Flash On' : 'Flash Off'}</Text>
-                </TouchableOpacity>
+                <Pressable
+                  style={({ pressed }) => [styles.cameraOverlayPill, styles.closeCameraPill, pressed && styles.pressedSoft]}
+                  onPress={() => setScannerOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close scanner"
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Text style={styles.cameraOverlayPillText}>Close</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.cameraOverlayPill,
+                    styles.torchPill,
+                    torch && styles.torchPillActive,
+                    pressed && styles.pressedSoft,
+                  ]}
+                  onPress={() => setTorch((t) => !t)}
+                  accessibilityRole="button"
+                  accessibilityLabel={torch ? 'Turn flash off' : 'Turn flash on'}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Text style={[styles.cameraOverlayPillText, torch && { color: '#0B1120' }]}>
+                    {torch ? 'Flash On' : 'Flash Off'}
+                  </Text>
+                </Pressable>
 
-                {/* Corner Reticle */}
+                {/* Clinical Reticle */}
                 <View style={styles.reticle}>
                   <View style={[styles.corner, styles.cornerTL]} />
                   <View style={[styles.corner, styles.cornerTR]} />
                   <View style={[styles.corner, styles.cornerBL]} />
                   <View style={[styles.corner, styles.cornerBR]} />
+                  <View style={styles.scanBeam} />
                 </View>
 
                 {busy && (
                   <View style={styles.busyOverlay}>
-                    <ActivityIndicator size="large" color="#38bdf8" />
+                    <ActivityIndicator size="large" color={TOKENS.primaryLight} />
                     <Text style={styles.busyText}>{statusMessage}</Text>
                   </View>
                 )}
@@ -333,24 +392,41 @@ function LabScannerScreen() {
 
               <View style={styles.cameraFooter}>
                 <View style={styles.statusPill}>
-                  <View style={[styles.statusDot, busy && { backgroundColor: '#fbbf24' }]} />
+                  <View style={[styles.statusDot, busy && { backgroundColor: TOKENS.amberLight }]} />
                   <Text style={styles.statusText} numberOfLines={1}>
                     {statusMessage}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  style={[styles.captureBtn, busy && { opacity: 0.6 }]}
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.captureBtn,
+                    busy && { opacity: 0.6 },
+                    pressed && !busy && styles.pressedBtn,
+                  ]}
                   disabled={busy}
                   onPress={() => captureAndProcessSticker(null)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Capture sticker photo"
                 >
                   <Text style={styles.captureBtnText}>{busy ? 'Reading...' : 'Capture'}</Text>
-                </TouchableOpacity>
+                </Pressable>
               </View>
             </View>
           ) : (
-            <TouchableOpacity style={styles.scanAgainBtn} onPress={resetScan}>
-              <Text style={styles.scanAgainBtnText}>Scan Another Sticker</Text>
-            </TouchableOpacity>
+            <View style={styles.closedScannerCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.closedScannerTitle}>Scanner Paused</Text>
+                <Text style={styles.closedScannerSubtitle}>Tap to scan a new lab sticker barcode</Text>
+              </View>
+              <Pressable
+                style={({ pressed }) => [styles.scanAgainBtn, pressed && styles.pressedBtn]}
+                onPress={resetScan}
+                accessibilityRole="button"
+                accessibilityLabel="Open sticker scanner"
+              >
+                <Text style={styles.scanAgainBtnText}>Scan Sticker</Text>
+              </Pressable>
+            </View>
           )}
 
           {/* Unprocessed Report Banner */}
@@ -358,16 +434,23 @@ function LabScannerScreen() {
             <View style={styles.pendingBanner}>
               <Text style={styles.pendingTitle}>Report Still Needs Processing</Text>
               <Text style={styles.pendingText}>{pendingNotice}</Text>
-              <View style={[styles.row, { marginTop: 10 }]}>
-                <TouchableOpacity
-                  style={[styles.amberBtn, { flex: 1 }]}
+              <View style={[styles.row, { marginTop: 12 }]}>
+                <Pressable
+                  style={({ pressed }) => [styles.amberBtn, { flex: 1 }, pressed && styles.pressedBtn]}
                   onPress={() => checkAndOpenReport(hosNo, labNo, bsYear)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Check report status again"
                 >
                   <Text style={styles.amberBtnText}>Check Again</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.secondaryBtn, { flex: 1 }]} onPress={resetScan}>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.secondaryBtn, { flex: 1 }, pressed && styles.pressedSoft]}
+                  onPress={resetScan}
+                  accessibilityRole="button"
+                  accessibilityLabel="Start a new scan"
+                >
                   <Text style={styles.secondaryBtnText}>New Scan</Text>
-                </TouchableOpacity>
+                </Pressable>
               </View>
             </View>
           )}
@@ -383,11 +466,19 @@ function LabScannerScreen() {
           {/* Patient & Sticker Details Card */}
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
-              <Text style={styles.cardTitle}>Sticker Details</Text>
+              <View>
+                <Text style={styles.cardTitle}>Sticker Details</Text>
+                <Text style={styles.cardSubtitle}>Verify or enter details manually</Text>
+              </View>
               {(hosNo !== '' || labNo !== '') && (
-                <TouchableOpacity onPress={clearFields}>
+                <Pressable
+                  onPress={clearFields}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear sticker fields"
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
                   <Text style={styles.clearText}>Clear</Text>
-                </TouchableOpacity>
+                </Pressable>
               )}
             </View>
 
@@ -401,12 +492,15 @@ function LabScannerScreen() {
             <View>
               <Text style={styles.label}>Username</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, focusedField === 'hosNo' && styles.inputFocused]}
                 value={hosNo}
                 onChangeText={setHosNo}
+                onFocus={() => setFocusedField('hosNo')}
+                onBlur={() => setFocusedField(null)}
                 placeholder="Enter username"
-                placeholderTextColor="#64748b"
+                placeholderTextColor={TOKENS.textPlaceholder}
                 keyboardType="number-pad"
+                accessibilityLabel="Username"
               />
             </View>
 
@@ -414,39 +508,57 @@ function LabScannerScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>Lab No.</Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, focusedField === 'labNo' && styles.inputFocused]}
                   value={labNo}
                   onChangeText={setLabNo}
+                  onFocus={() => setFocusedField('labNo')}
+                  onBlur={() => setFocusedField(null)}
                   placeholder="Enter lab number"
-                  placeholderTextColor="#64748b"
+                  placeholderTextColor={TOKENS.textPlaceholder}
                   keyboardType="number-pad"
+                  accessibilityLabel="Lab Number"
                 />
               </View>
-              <View style={{ width: 96 }}>
+              <View style={{ width: 100 }}>
                 <Text style={styles.label}>BS Year</Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, focusedField === 'bsYear' && styles.inputFocused]}
                   value={bsYear}
                   onChangeText={setBsYear}
-                  placeholder="Enter BS year"
-                  placeholderTextColor="#64748b"
+                  onFocus={() => setFocusedField('bsYear')}
+                  onBlur={() => setFocusedField(null)}
+                  placeholder="BS year"
+                  placeholderTextColor={TOKENS.textPlaceholder}
                   keyboardType="number-pad"
+                  accessibilityLabel="BS Year"
                 />
               </View>
             </View>
 
-            <TouchableOpacity
-              style={[styles.primaryBtn, (!hosNo.trim() || !labNo.trim() || busy) && { opacity: 0.5 }]}
+            <Pressable
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                (!hosNo.trim() || !labNo.trim() || busy) && { opacity: 0.48 },
+                pressed && !busy && hosNo.trim() && labNo.trim() ? styles.pressedBtn : undefined,
+              ]}
               disabled={!hosNo.trim() || !labNo.trim() || busy}
               onPress={() => checkAndOpenReport(hosNo, labNo, bsYear)}
+              accessibilityRole="button"
+              accessibilityLabel="Check and open lab report"
             >
               {busy ? (
                 <ActivityIndicator color="#fff" />
               ) : (
                 <Text style={styles.primaryBtnText}>Check &amp; Open Report</Text>
               )}
-            </TouchableOpacity>
+            </Pressable>
           </View>
+
+          {Platform.OS === 'android' && (
+            <Text style={styles.footerTip}>
+              Tip: Long-press your home screen to add the Hospisstant Quick Scan widget.
+            </Text>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -462,67 +574,229 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0b1120' },
+  container: { flex: 1, backgroundColor: TOKENS.bg },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  scroll: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 28, gap: 14 },
+  scroll: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 32, gap: 14 },
+  pressedBtn: { opacity: 0.88, transform: [{ scale: 0.985 }] },
+  pressedSoft: { opacity: 0.78 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logoBadge: { width: 38, height: 38, borderRadius: 10, backgroundColor: '#0284c7', justifyContent: 'center', alignItems: 'center' },
-  logoText: { color: '#ffffff', fontSize: 18, fontWeight: '800' },
-  title: { color: '#f8fafc', fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
-  subtitle: { color: '#94a3b8', fontSize: 12 },
-  hospitalPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#1e293b', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: '#334155' },
-  hospitalDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#10b981' },
-  hospitalPillText: { color: '#e2e8f0', fontSize: 12, fontWeight: '700' },
-  updatePill: { backgroundColor: '#1e293b', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: '#334155' },
-  updatePillText: { color: '#94a3b8', fontSize: 11, fontWeight: '600' },
-  updateBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: 'rgba(2, 132, 199, 0.14)', borderColor: 'rgba(56, 189, 248, 0.45)', borderWidth: 1, borderRadius: 14, padding: 12 },
-  updateBannerTitle: { color: '#38bdf8', fontSize: 13, fontWeight: '700' },
-  updateBannerText: { color: '#cbd5e1', fontSize: 11, marginTop: 2 },
-  updateNowBtn: { backgroundColor: '#0284c7', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
-  updateNowBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
-  cameraCard: { backgroundColor: '#111827', borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: '#1e293b' },
-  camera: { width: '100%', height: 270, justifyContent: 'center', alignItems: 'center', position: 'relative' },
-  closeCameraPill: { position: 'absolute', top: 12, left: 12, backgroundColor: 'rgba(15, 23, 42, 0.78)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.3)', zIndex: 5 },
-  torchPill: { position: 'absolute', top: 12, right: 12, backgroundColor: 'rgba(15, 23, 42, 0.78)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.3)', zIndex: 5 },
-  torchPillText: { color: '#f8fafc', fontSize: 12, fontWeight: '600' },
-  reticle: { width: '82%', height: '56%', position: 'relative' },
-  corner: { position: 'absolute', width: 24, height: 24, borderColor: '#38bdf8', borderWidth: 3 },
-  cornerTL: { top: 0, left: 0, borderRightWidth: 0, borderBottomWidth: 0, borderTopLeftRadius: 8 },
-  cornerTR: { top: 0, right: 0, borderLeftWidth: 0, borderBottomWidth: 0, borderTopRightRadius: 8 },
-  cornerBL: { bottom: 0, left: 0, borderRightWidth: 0, borderTopWidth: 0, borderBottomLeftRadius: 8 },
-  cornerBR: { bottom: 0, right: 0, borderLeftWidth: 0, borderTopWidth: 0, borderBottomRightRadius: 8 },
-  busyOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(11, 17, 32, 0.72)', justifyContent: 'center', alignItems: 'center', gap: 10 },
-  busyText: { color: '#f8fafc', fontSize: 13, fontWeight: '600' },
-  cameraFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: 12, backgroundColor: '#111827' },
-  statusPill: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#1e293b', paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10 },
-  statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#10b981' },
-  statusText: { flex: 1, color: '#e2e8f0', fontSize: 12, fontWeight: '500' },
-  captureBtn: { backgroundColor: '#0284c7', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 },
-  captureBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
-  scanAgainBtn: { backgroundColor: '#0284c7', paddingVertical: 14, borderRadius: 12, alignItems: 'center' },
-  scanAgainBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
-  card: { backgroundColor: '#111827', borderRadius: 16, padding: 16, gap: 12, borderWidth: 1, borderColor: '#1e293b' },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  logoImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: TOKENS.borderAccent,
+  },
+  title: { color: TOKENS.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
+  subtitle: { color: TOKENS.textMuted, fontSize: 12, marginTop: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  hospitalPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: TOKENS.surfaceElevated,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: TOKENS.borderAccent,
+  },
+  hospitalDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: TOKENS.accentLight },
+  hospitalPillText: { color: TOKENS.textSecondary, fontSize: 12, fontWeight: '700' },
+  updatePill: {
+    backgroundColor: TOKENS.surface,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: TOKENS.border,
+  },
+  updatePillText: { color: TOKENS.textMuted, fontSize: 11, fontWeight: '600' },
+  updateBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: 'rgba(8, 145, 178, 0.14)',
+    borderColor: 'rgba(34, 211, 238, 0.45)',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+  },
+  updateBannerTitle: { color: TOKENS.primaryLight, fontSize: 13, fontWeight: '700' },
+  updateBannerText: { color: TOKENS.textSecondary, fontSize: 11, marginTop: 2, lineHeight: 16 },
+  updateNowBtn: { backgroundColor: TOKENS.primary, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10 },
+  updateNowBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  cameraCard: {
+    backgroundColor: TOKENS.surface,
+    borderRadius: 18,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: TOKENS.borderAccent,
+  },
+  camera: { width: '100%', height: 268, justifyContent: 'center', alignItems: 'center', position: 'relative' },
+  cameraOverlayPill: {
+    position: 'absolute',
+    top: 12,
+    backgroundColor: 'rgba(11, 17, 32, 0.82)',
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.3)',
+    zIndex: 5,
+  },
+  closeCameraPill: { left: 12 },
+  torchPill: { right: 12 },
+  torchPillActive: { backgroundColor: TOKENS.primaryLight, borderColor: TOKENS.primaryLight },
+  cameraOverlayPillText: { color: TOKENS.text, fontSize: 12, fontWeight: '600' },
+  reticle: { width: '82%', height: '56%', position: 'relative', justifyContent: 'center' },
+  corner: { position: 'absolute', width: 24, height: 24, borderColor: TOKENS.primaryLight, borderWidth: 3 },
+  cornerTL: { top: 0, left: 0, borderRightWidth: 0, borderBottomWidth: 0, borderTopLeftRadius: 10 },
+  cornerTR: { top: 0, right: 0, borderLeftWidth: 0, borderBottomWidth: 0, borderTopRightRadius: 10 },
+  cornerBL: { bottom: 0, left: 0, borderRightWidth: 0, borderTopWidth: 0, borderBottomLeftRadius: 10 },
+  cornerBR: { bottom: 0, right: 0, borderLeftWidth: 0, borderTopWidth: 0, borderBottomRightRadius: 10 },
+  scanBeam: {
+    height: 2,
+    width: '92%',
+    alignSelf: 'center',
+    backgroundColor: 'rgba(34, 211, 238, 0.55)',
+    borderRadius: 2,
+  },
+  busyOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(11, 17, 32, 0.78)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+  },
+  busyText: { color: TOKENS.text, fontSize: 13, fontWeight: '600' },
+  cameraFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    padding: 12,
+    backgroundColor: TOKENS.surface,
+  },
+  statusPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: TOKENS.surfaceInput,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: TOKENS.border,
+  },
+  statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: TOKENS.accentLight },
+  statusText: { flex: 1, color: TOKENS.textSecondary, fontSize: 12, fontWeight: '500' },
+  captureBtn: { backgroundColor: TOKENS.primary, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 },
+  captureBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  closedScannerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: TOKENS.surface,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: TOKENS.borderAccent,
+  },
+  closedScannerTitle: { color: TOKENS.text, fontSize: 15, fontWeight: '700' },
+  closedScannerSubtitle: { color: TOKENS.textMuted, fontSize: 12, marginTop: 2 },
+  scanAgainBtn: { backgroundColor: TOKENS.primary, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 12 },
+  scanAgainBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  card: {
+    backgroundColor: TOKENS.surface,
+    borderRadius: 18,
+    padding: 16,
+    gap: 13,
+    borderWidth: 1,
+    borderColor: TOKENS.border,
+  },
   cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { color: '#f8fafc', fontSize: 15, fontWeight: '700' },
-  clearText: { color: '#38bdf8', fontSize: 12, fontWeight: '600' },
-  muted: { color: '#94a3b8', fontSize: 13, lineHeight: 19 },
-  patientBadge: { backgroundColor: 'rgba(14, 165, 233, 0.12)', borderColor: 'rgba(14, 165, 233, 0.35)', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
-  patientBadgeLabel: { color: '#38bdf8', fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
-  patientBadgeName: { color: '#f8fafc', fontSize: 14, fontWeight: '700', marginTop: 2 },
-  label: { color: '#cbd5e1', fontSize: 12, fontWeight: '600', marginBottom: 6 },
-  input: { backgroundColor: '#1e293b', color: '#f8fafc', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, fontSize: 15, fontWeight: '600', borderWidth: 1, borderColor: '#334155' },
+  cardTitle: { color: TOKENS.text, fontSize: 16, fontWeight: '700' },
+  cardSubtitle: { color: TOKENS.textMuted, fontSize: 11, marginTop: 1 },
+  clearText: { color: TOKENS.primaryLight, fontSize: 13, fontWeight: '600' },
+  muted: { color: TOKENS.textMuted, fontSize: 13, lineHeight: 19 },
+  patientBadge: {
+    backgroundColor: 'rgba(8, 145, 178, 0.14)',
+    borderColor: 'rgba(34, 211, 238, 0.35)',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  patientBadgeLabel: { color: TOKENS.primaryLight, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  patientBadgeName: { color: TOKENS.text, fontSize: 14, fontWeight: '700', marginTop: 2 },
+  label: { color: TOKENS.textSecondary, fontSize: 12, fontWeight: '600', marginBottom: 6 },
+  input: {
+    backgroundColor: TOKENS.surfaceInput,
+    color: TOKENS.text,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontWeight: '600',
+    borderWidth: 1,
+    borderColor: TOKENS.border,
+  },
+  inputFocused: {
+    borderColor: TOKENS.primaryLight,
+    backgroundColor: '#121D33',
+  },
   row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  primaryBtn: { backgroundColor: '#0284c7', paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
-  primaryBtnText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
-  secondaryBtn: { backgroundColor: '#1e293b', paddingVertical: 11, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#334155' },
-  secondaryBtnText: { color: '#e2e8f0', fontSize: 13, fontWeight: '600' },
-  amberBtn: { backgroundColor: '#d97706', paddingVertical: 11, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  amberBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
-  pendingBanner: { backgroundColor: 'rgba(245, 158, 11, 0.12)', borderColor: 'rgba(245, 158, 11, 0.45)', borderWidth: 1, borderRadius: 14, padding: 14 },
-  pendingTitle: { color: '#fbbf24', fontSize: 14, fontWeight: '700', marginBottom: 4 },
-  pendingText: { color: '#fde68a', fontSize: 12, lineHeight: 18 },
-  errorBanner: { backgroundColor: 'rgba(220, 38, 38, 0.12)', borderColor: 'rgba(220, 38, 38, 0.45)', borderWidth: 1, borderRadius: 14, padding: 14 },
-  errorTitle: { color: '#f87171', fontSize: 13, fontWeight: '700', marginBottom: 2 },
-  errorText: { color: '#fca5a5', fontSize: 12, lineHeight: 18 },
+  primaryBtn: {
+    backgroundColor: TOKENS.primary,
+    paddingVertical: 14,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', letterSpacing: 0.2 },
+  secondaryBtn: {
+    backgroundColor: TOKENS.surfaceElevated,
+    paddingVertical: 11,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: TOKENS.border,
+  },
+  secondaryBtnText: { color: TOKENS.textSecondary, fontSize: 13, fontWeight: '600' },
+  amberBtn: {
+    backgroundColor: TOKENS.amber,
+    paddingVertical: 11,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  amberBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  pendingBanner: {
+    backgroundColor: 'rgba(217, 119, 6, 0.14)',
+    borderColor: 'rgba(251, 191, 36, 0.45)',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+  },
+  pendingTitle: { color: TOKENS.amberLight, fontSize: 14, fontWeight: '700', marginBottom: 4 },
+  pendingText: { color: '#FDE68A', fontSize: 12, lineHeight: 18 },
+  errorBanner: {
+    backgroundColor: 'rgba(220, 38, 38, 0.14)',
+    borderColor: 'rgba(248, 113, 113, 0.45)',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+  },
+  errorTitle: { color: TOKENS.dangerLight, fontSize: 13, fontWeight: '700', marginBottom: 2 },
+  errorText: { color: '#FCA5A5', fontSize: 12, lineHeight: 18 },
+  footerTip: { color: TOKENS.textPlaceholder, fontSize: 11, textAlign: 'center', marginTop: 2 },
 });

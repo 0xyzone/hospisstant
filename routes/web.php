@@ -12,15 +12,17 @@ Route::get('/', function () {
 });
 
 Route::get('/download-app', function () {
+    $appJson = json_decode(@file_get_contents(base_path('mobile/app.json')) ?: '{}', true);
+    $version = $appJson['expo']['version'] ?? '1.0.3';
     $localApk = public_path('hospisstant.apk');
     if (file_exists($localApk)) {
-        return response()->download($localApk, 'hospisstant-v1.0.2.apk', [
+        return response()->download($localApk, "Hospisstant-Lab-Scanner-v{$version}.apk", [
             'Content-Type' => 'application/vnd.android.package-archive',
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
-    return redirect()->away('https://github.com/0xyzone/hospisstant/releases/download/android-latest/app-release.apk');
+    return redirect()->away('https://github.com/0xyzone/hospisstant/releases/download/android-latest/Hospisstant-Lab-Scanner-latest.apk');
 })->name('app.download');
 
 Route::get('/login', fn () => redirect()->route('filament.admin.auth.login'))->name('login');

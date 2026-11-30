@@ -20,10 +20,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -36,28 +36,42 @@ jobs:
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Install mobile dependencies
         run: npm ci
+
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Generate Android native project
         run: npx expo prebuild --platform android --non-interactive
 
       - name: Build release APK
         working-directory: mobile/android
-        run: ./gradlew assembleRelease --no-daemon || ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon --warning-mode=summary || ./gradlew assembleRelease --no-daemon --warning-mode=summary
+
+      - name: Prepare named APK files
+        run: |
+          mkdir -p release-apk
+          cp android/app/build/outputs/apk/release/app-release.apk "release-apk/Hospisstant-Lab-Scanner-v${{ steps.meta.outputs.version }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "release-apk/Hospisstant-Lab-Scanner-latest.apk"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: hospisstant-android-apk
-          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          name: Hospisstant-Lab-Scanner-v${{ steps.meta.outputs.version }}
+          path: mobile/release-apk/Hospisstant-Lab-Scanner-v${{ steps.meta.outputs.version }}.apk
 
       - name: Publish APK to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: android-latest
-          name: Hospisstant Android APK
+          name: Hospisstant Lab Scanner v${{ steps.meta.outputs.version }}
           prerelease: false
-          files: mobile/android/app/build/outputs/apk/release/app-release.apk
+          files: |
+            mobile/release-apk/Hospisstant-Lab-Scanner-v${{ steps.meta.outputs.version }}.apk
+            mobile/release-apk/Hospisstant-Lab-Scanner-latest.apk
