@@ -14,8 +14,9 @@ Route::get('/', function () {
 Route::get('/download-app', function () {
     $localApk = public_path('hospisstant.apk');
     if (file_exists($localApk)) {
-        return response()->download($localApk, 'hospisstant.apk', [
+        return response()->download($localApk, 'hospisstant-v1.0.2.apk', [
             'Content-Type' => 'application/vnd.android.package-archive',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 

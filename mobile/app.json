@@ -2,7 +2,7 @@
   "expo": {
     "name": "Hospisstant Lab Scanner",
     "slug": "hospisstant-lab-scanner",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "np.com.suminshrestha.hospisstant",
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"

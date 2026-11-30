@@ -99,7 +99,7 @@ function LabScannerScreen() {
 
     const now = Date.now();
     if (barcodeLockRef.current.code === rawCode) {
-      if (now - barcodeLockRef.current.lastSeenAt < 250) {
+      if (now - barcodeLockRef.current.lastSeenAt < 220) {
         return;
       }
       barcodeLockRef.current.count += 1;
@@ -108,10 +108,10 @@ function LabScannerScreen() {
       barcodeLockRef.current.code = rawCode;
       barcodeLockRef.current.count = 1;
       barcodeLockRef.current.lastSeenAt = now;
-      setStatusMessage(`Barcode ${rawCode} seen — hold steady to focus...`);
+      setStatusMessage(`Barcode ${rawCode} seen — hold steady...`);
     }
 
-    if (barcodeLockRef.current.count < 4) return;
+    if (barcodeLockRef.current.count < 2) return;
 
     barcodeLockRef.current.locked = true;
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -139,9 +139,9 @@ function LabScannerScreen() {
             ? `Barcode ${cleanBarcode} locked — reading sticker...`
             : 'Capturing sticker & reading details...'
         );
-        const photo = await cameraRef.current.takePictureAsync({ quality: 0.85, skipProcessing: false });
+        const photo = await cameraRef.current.takePictureAsync({ quality: 0.75, skipProcessing: true });
         if (photo?.uri) {
-          const ocr = await recognizeStickerViaServer(photo.uri, cleanBarcode);
+          const ocr = await recognizeStickerViaServer(photo.uri, cleanBarcode, selectedHospital.id);
           if (ocr.ok) {
             if (ocr.hosNo) {
               resolvedHosNo = ocr.hosNo;
@@ -156,6 +156,22 @@ function LabScannerScreen() {
             if (ocr.bsYear) {
               resolvedYear = ocr.bsYear;
               setBsYear(ocr.bsYear);
+            }
+
+            if (ocr.reportStatus === 'ready' && ocr.reportUrl) {
+              setScannerOpen(false);
+              setStatusMessage('Report ready — opened in browser');
+              setBusy(false);
+              await WebBrowser.openBrowserAsync(ocr.reportUrl);
+              return;
+            }
+
+            if (ocr.reportStatus === 'unprocessed') {
+              setScannerOpen(false);
+              setPendingNotice(ocr.reportMessage ?? 'This lab report still needs to be processed by the hospital.');
+              setStatusMessage('Waiting for hospital to process report');
+              setBusy(false);
+              return;
             }
           } else if (ocr.error) {
             setErrorMessage(ocr.error);
@@ -291,7 +307,10 @@ function LabScannerScreen() {
                 }}
                 onBarcodeScanned={handleBarcodeScanned}
               >
-                {/* Floating Torch Pill */}
+                {/* Floating Close & Torch Pills */}
+                <TouchableOpacity style={styles.closeCameraPill} onPress={() => setScannerOpen(false)}>
+                  <Text style={styles.torchPillText}>Close</Text>
+                </TouchableOpacity>
                 <TouchableOpacity style={styles.torchPill} onPress={() => setTorch((t) => !t)}>
                   <Text style={styles.torchPillText}>{torch ? 'Flash On' : 'Flash Off'}</Text>
                 </TouchableOpacity>
@@ -464,6 +483,7 @@ const styles = StyleSheet.create({
   updateNowBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
   cameraCard: { backgroundColor: '#111827', borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: '#1e293b' },
   camera: { width: '100%', height: 270, justifyContent: 'center', alignItems: 'center', position: 'relative' },
+  closeCameraPill: { position: 'absolute', top: 12, left: 12, backgroundColor: 'rgba(15, 23, 42, 0.78)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.3)', zIndex: 5 },
   torchPill: { position: 'absolute', top: 12, right: 12, backgroundColor: 'rgba(15, 23, 42, 0.78)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.3)', zIndex: 5 },
   torchPillText: { color: '#f8fafc', fontSize: 12, fontWeight: '600' },
   reticle: { width: '82%', height: '56%', position: 'relative' },

@@ -407,6 +407,10 @@ TEXT;
                     ],
                 ]],
             ], 200),
+            'https://labreport.merodoctor.com/*' => Http::response(
+                '<html><body><table id="reportdetail"><tr><td>CBC</td></tr></table></body></html>',
+                200
+            ),
         ]);
 
         $this->postJson('/api/mobile/ocr-sticker', [
